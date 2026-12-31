@@ -910,7 +910,7 @@ export
                                             onClick={() => { this.setState({ performanceView: true }); }}
                                             color="inherit"
                                             size="large">
-                                            <FxAmplifierIcon style={{ opacity: 0.75, width: 24, height: 24 }} />
+                                            <FxAmplifierIcon style={{ opacity: 0.75, width: 24, height: 24, fill: "currentColor" }} />
                                         </IconButtonEx>
                                         {this.state.canFullScreen &&
                                             <IconButtonEx

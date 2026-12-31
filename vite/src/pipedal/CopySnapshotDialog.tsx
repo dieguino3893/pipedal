@@ -23,6 +23,7 @@ import Button from "@mui/material/Button";
 import Select from "@mui/material/Select";
 import MenuItem from "@mui/material/MenuItem";
 import Toolbar from "@mui/material/Toolbar";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import Typography from "@mui/material/Typography";
 import InputLabel from "@mui/material/InputLabel";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -55,6 +56,8 @@ function slotLabel(index: number, snapshot: Snapshot | null): string {
 export default function CopySnapshotDialog(props: CopySnapshotDialogProps) {
     const { open, onClose } = props;
     const model = PiPedalModelFactory.getInstance();
+    const compactWidth = useMediaQuery("(max-width: 520px)");
+    const shortHeight = useMediaQuery("(max-height: 500px)");
 
     const [banks, setBanks] = useState<BankIndexEntry[]>([]);
     const [sourceBank, setSourceBank] = useState<number>(-1);
@@ -187,18 +190,24 @@ export default function CopySnapshotDialog(props: CopySnapshotDialogProps) {
     const canCopy = !busy && sourceSnapshot !== null && sourcePreset >= 0 && targetPreset >= 0;
 
     return (
-        <DialogEx tag="copySnapshot" open={open} onClose={onClose} maxWidth="sm" fullWidth>
+        <DialogEx tag="copySnapshot" open={open} onClose={onClose} maxWidth="sm" fullWidth fullScreen={shortHeight}>
             <AppBar position="relative">
                 <Toolbar variant="dense">
                     <IconButtonEx tooltip="Back" edge="start" color="inherit" aria-label="back" onClick={onClose}>
                         <ArrowBackIcon />
                     </IconButtonEx>
                     <Typography variant="h6" noWrap sx={{ marginLeft: 2, flex: 1 }}>
-                        Copy scene between presets
+                        {compactWidth ? "Copy scene" : "Copy scene between presets"}
                     </Typography>
                 </Toolbar>
             </AppBar>
-            <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14, maxHeight: "70vh", overflowY: "auto" }}>
+            <div style={{
+                padding: shortHeight ? 10 : 16,
+                display: "flex", flexDirection: "column",
+                gap: shortHeight ? 8 : 14,
+                maxHeight: shortHeight ? "calc(100vh - 48px)" : "70vh",
+                overflowY: "auto"
+            }}>
                 {error && (
                     <Typography variant="caption" color="error" role="alert" style={{ overflowWrap: "anywhere" }}>
                         {error}
@@ -209,7 +218,11 @@ export default function CopySnapshotDialog(props: CopySnapshotDialogProps) {
                         {message}
                     </Typography>
                 )}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                <div style={{
+                    display: "grid",
+                    gridTemplateColumns: compactWidth ? "1fr" : "1fr 1fr",
+                    gap: shortHeight ? 10 : 16
+                }}>
                     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                         <Typography variant="subtitle2">Source</Typography>
                         <div>

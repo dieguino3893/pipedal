@@ -536,11 +536,10 @@ void PiPedalModel::PreviewControl(int64_t clientId, int64_t pedalItemId, const s
 // we were explicitly told that the state was changed by the plugin
 void PiPedalModel::OnNotifyLv2StateChanged(uint64_t instanceId)
 {
-    // a sent PATCH_Set, or an explicit state changed notification.
-    if (OnNotifyMaybeLv2StateChanged(instanceId))
-    {
-        this->SetPresetChanged(-1, true, false);
-    }
+    // Plugins also emit state changes while loading a pedalboard; that refreshes
+    // lv2State but is not a user edit. Explicit edits mark the preset changed at
+    // their entry points.
+    OnNotifyMaybeLv2StateChanged(instanceId);
 }
 
 // The plugin notified us that a path patch property changed. The state *probably changed.

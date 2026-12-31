@@ -17,3 +17,7 @@ vg.output
 # local secrets
 .env
 .env.*
+
+# local cross/native build directories
+build-x86/
+build-arm64/

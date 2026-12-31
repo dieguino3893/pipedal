@@ -378,7 +378,7 @@ set (PIPEDAL_SOURCES
     
 include_directories( 
     ${pipedald_SOURCE_DIR}/.
-    ../build/src
+    ${CMAKE_CURRENT_BINARY_DIR}
     )
 
 set (PIPEDAL_INCLUDES
@@ -555,7 +555,7 @@ add_test(NAME jsonTest COMMAND jsonTest)
 
 
 
-include_directories( ${pipedald_SOURCE_DIR}/. ../build/src)
+include_directories( ${pipedald_SOURCE_DIR}/. ${CMAKE_CURRENT_BINARY_DIR})
 
 if(${USE_PCH})
 target_precompile_headers(pipedaltest PRIVATE pch.h)

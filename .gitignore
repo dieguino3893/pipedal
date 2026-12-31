@@ -14,3 +14,6 @@ src/dbus/bluez_proxy.h
 
 CMakeFiles
 vg.output
+# local secrets
+.env
+.env.*

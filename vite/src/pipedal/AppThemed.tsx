@@ -74,6 +74,10 @@ import SettingsIcon from './svg/ic_settings.svg?react';
 import HelpOutlineIcon from './svg/ic_help_outline.svg?react';
 import FxAmplifierIcon from './svg/fx_amplifier.svg?react';
 import { PerformanceView } from './PerformanceView';
+import ChatIcon from '@mui/icons-material/Chat';
+import MusicNoteIcon from '@mui/icons-material/MusicNote';
+import AiChatDialog from './AiChatDialog';
+import YouTubeDialog from './YouTubeDialog';
 
 
 import DialogEx from './DialogEx';
@@ -312,6 +316,8 @@ type AppState = {
     saveBankAsDialogOpen: boolean;
 
     aboutDialogOpen: boolean;
+    aiChatDialogOpen: boolean;
+    youtubeDialogOpen: boolean;
     bankDialogOpen: boolean;
     editBankDialogOpen: boolean;
     zoomedControlOpen: boolean;
@@ -376,6 +382,8 @@ export
             renameBankDialogOpen: false,
             saveBankAsDialogOpen: false,
             aboutDialogOpen: false,
+            aiChatDialogOpen: false,
+            youtubeDialogOpen: false,
             bankDialogOpen: false,
             editBankDialogOpen: false,
             zoomedControlOpen: false,
@@ -970,6 +978,31 @@ export
                             </List>
                             <Divider />
                             <List>
+                                <ListItemButton key='AiChat'
+                                    onClick={(ev: any) => {
+                                        ev.stopPropagation();
+                                        this.hideDrawer(true);
+                                        this.setState({ aiChatDialogOpen: true });
+                                    }}>
+                                    <ListItemIcon>
+                                        <ChatIcon color="inherit" className={classes.menuIcon} />
+                                    </ListItemIcon>
+                                    <ListItemText primary='AI Chat' />
+                                </ListItemButton>
+                                <ListItemButton key='YouTube'
+                                    onClick={(ev: any) => {
+                                        ev.stopPropagation();
+                                        this.hideDrawer(true);
+                                        this.setState({ youtubeDialogOpen: true });
+                                    }}>
+                                    <ListItemIcon>
+                                        <MusicNoteIcon color="inherit" className={classes.menuIcon} />
+                                    </ListItemIcon>
+                                    <ListItemText primary='Download songs' />
+                                </ListItemButton>
+                            </List>
+                            <Divider />
+                            <List>
                                 <ListItemButton key='Settings'
                                     onClick={(ev: any) => {
                                         ev.stopPropagation();
@@ -1026,6 +1059,12 @@ export
                             (
                                 <AboutDialog open={this.state.aboutDialogOpen} onClose={() => this.setState({ aboutDialogOpen: false })} />
                             )}
+                        {this.state.aiChatDialogOpen && (
+                            <AiChatDialog open={this.state.aiChatDialogOpen} onClose={() => this.setState({ aiChatDialogOpen: false })} />
+                        )}
+                        {this.state.youtubeDialogOpen && (
+                            <YouTubeDialog open={this.state.youtubeDialogOpen} onClose={() => this.setState({ youtubeDialogOpen: false })} />
+                        )}
                         {this.state.isSettingsDialogOpen && (
                             <SettingsDialog
                                 open={this.state.isSettingsDialogOpen}

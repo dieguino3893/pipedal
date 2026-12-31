@@ -286,6 +286,7 @@ set (PIPEDAL_SOURCES
     GithubResponseHeaders.hpp
     Lv2PluginChangeMonitor.cpp Lv2PluginChangeMonitor.hpp
     WebServerConfig.cpp WebServerConfig.hpp
+    ExtraFeatures.cpp ExtraFeatures.hpp
     Locale.hpp Locale.cpp
     ZipFile.cpp ZipFile.hpp
     TemporaryFile.cpp TemporaryFile.hpp

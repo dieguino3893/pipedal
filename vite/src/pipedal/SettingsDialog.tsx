@@ -46,6 +46,7 @@ import WifiConfigSettings from './WifiConfigSettings';
 import WifiDirectConfigSettings from './WifiDirectConfigSettings';
 import WifiConfigDialog from './WifiConfigDialog';
 import WifiDirectConfigDialog from './WifiDirectConfigDialog';
+import UsbWifiDialog from './UsbWifiDialog';
 import DialogEx from './DialogEx'
 import GovernorSettings from './GovernorSettings';
 import SystemMidiBindingsDialog from './SystemMidiBindingsDialog';
@@ -94,6 +95,7 @@ interface SettingsDialogState {
     showWindowScaleDialog: boolean;
     showWifiConfigDialog: boolean;
     showWifiDirectConfigDialog: boolean;
+    showUsbWifiDialog: boolean;
     showGovernorSettingsDialog: boolean;
     showInputSelectDialog: boolean;
     showOutputSelectDialog: boolean;
@@ -208,6 +210,7 @@ const SettingsDialog = withStyles(
                 showWindowScaleDialog: false,
                 showWifiConfigDialog: false,
                 showWifiDirectConfigDialog: false,
+                showUsbWifiDialog: false,
                 showGovernorSettingsDialog: false,
                 showInputSelectDialog: false,
                 showOutputSelectDialog: false,
@@ -551,6 +554,11 @@ const SettingsDialog = withStyles(
         handleShowWifiDirectConfigDialog() {
             this.setState({
                 showWifiDirectConfigDialog: true
+            });
+        }
+        handleShowUsbWifiDialog() {
+            this.setState({
+                showUsbWifiDialog: true
             });
         }
         handleShowGovernorSettingsDialogDialog() {
@@ -919,7 +927,7 @@ const SettingsDialog = withStyles(
                                 )
                             }
 
-                            {(this.state.hasWifiDevice || this.state.isAndroidHosted) &&
+                            {
                                 (
                                     <div>
                                         <Divider />
@@ -960,6 +968,16 @@ const SettingsDialog = withStyles(
                                                     </ButtonBase>
                                                 )
                                             }
+                                            <ButtonBase className={classes.setting} onClick={() => this.handleShowUsbWifiDialog()}>
+                                                <SelectHoverBackground selected={false} showHover={true} />
+                                                <div style={{ width: "100%" }}>
+                                                    <Typography className={classes.primaryItem} display="block" variant="body2" color="textPrimary" noWrap>
+                                                        USB Wi-Fi networks</Typography>
+                                                    <Typography display="block" variant="caption" noWrap color="textSecondary">
+                                                        Register networks on the USB adapter (wlan1)
+                                                    </Typography>
+                                                </div>
+                                            </ButtonBase>
 
                                         </div>
 
@@ -1124,6 +1142,13 @@ const SettingsDialog = withStyles(
                                 onOk={(wifiDirectConfigSettings: WifiDirectConfigSettings) => this.handleApplyWifiDirectConfig(wifiDirectConfigSettings)}
                             />
 
+                        )
+                    }
+                    {
+                        this.state.showUsbWifiDialog && (
+                            <UsbWifiDialog open={this.state.showUsbWifiDialog}
+                                onClose={() => this.setState({ showUsbWifiDialog: false })}
+                            />
                         )
                     }
                     <OkCancelDialog text="Are you sure you want to reboot?" okButtonText='Reboot'

@@ -36,6 +36,15 @@
     "maxUploadSize": 536870912,  // 512MiB
 
     /* false-> Download A1 models; true -> Download A2 models */
-    "tone3000A2Models": true
+    "tone3000A2Models": true,
+
+    /* Native local features: opencode agent chat, YouTube downloader, USB Wi-Fi. */
+    "aiAgentCommand": "/home/dietpi/.opencode/bin/opencode",
+    "aiAgentDirectory": "/home/dietpi/pedalpi-ai/agent",
+    "aiChatsDirectory": "/home/dietpi/pedalpi-ai/chats",
+    "aiAgentName": "pedalero",
+    "aiAgentHome": "/home/dietpi",
+    "youtubeDownloadDirectory": "/var/pipedal/audio_uploads/shared/audio/Tracks",
+    "usbWifiDevice": "wlan1"
 
 }

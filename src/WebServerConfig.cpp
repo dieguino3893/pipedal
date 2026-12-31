@@ -41,6 +41,7 @@
 #include "util.hpp"
 #include "HtmlHelper.hpp"
 #include "WebServerMod.hpp"
+#include "ExtraFeatures.hpp"
 
 #define OLD_PRESET_EXTENSION ".piPreset"
 #define PRESET_EXTENSION ".piPreset"
@@ -1544,4 +1545,6 @@ void pipedal::ConfigureWebServer(
 
     std::shared_ptr<ModWebIntercept> modWebIntercept = ModWebIntercept::Create(&model);
     server.AddRequestHandler(modWebIntercept);
+
+    ConfigureExtraFeatures(server, model.Configuration());
 }

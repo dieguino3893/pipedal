@@ -46,6 +46,13 @@ private:
     int logLevel_ = 0;
     uint64_t maxUploadSize_ = 1024*1024;
     bool tone3000A2Models_ = true;
+    std::string aiAgentCommand_ = "/home/dietpi/.opencode/bin/opencode";
+    std::string aiAgentDirectory_ = "/home/dietpi/pedalpi-ai/agent";
+    std::string aiChatsDirectory_ = "/home/dietpi/pedalpi-ai/chats";
+    std::string aiAgentName_ = "pedalero";
+    std::string aiAgentHome_ = "/home/dietpi";
+    std::string youtubeDownloadDirectory_ = "/var/pipedal/audio_uploads/shared/audio/Tracks";
+    std::string usbWifiDevice_ = "wlan1";
     std::string accessPointGateway_;
     std::string accessPointServerAddress_;
     bool isVst3Enabled_ = true;
@@ -69,6 +76,13 @@ public:
     uint64_t GetMaxUploadSize() const { return maxUploadSize_; }
 
     bool GetTone3000A2Models() const { return tone3000A2Models_; }
+    const std::string &GetAiAgentCommand() const { return aiAgentCommand_; }
+    const std::string &GetAiAgentDirectory() const { return aiAgentDirectory_; }
+    const std::string &GetAiChatsDirectory() const { return aiChatsDirectory_; }
+    const std::string &GetAiAgentName() const { return aiAgentName_; }
+    const std::string &GetAiAgentHome() const { return aiAgentHome_; }
+    const std::string &GetYoutubeDownloadDirectory() const { return youtubeDownloadDirectory_; }
+    const std::string &GetUsbWifiDevice() const { return usbWifiDevice_; }
     LogLevel GetLogLevel() const { return (LogLevel)this->logLevel_; }
 
     bool LogHttpRequests() const { return this->logHttpRequests_; }

@@ -1665,13 +1665,18 @@ int64_t PiPedalModel::DeletePresets(int64_t clientId, const std::vector<int64_t>
 {
     std::lock_guard<std::recursive_mutex> guard{mutex};
     int64_t oldSelection = storage.GetCurrentPresetId();
+    bool selectedDeleted = std::find(presetInstanceIds.begin(), presetInstanceIds.end(), oldSelection) != presetInstanceIds.end();
     int64_t newSelection = storage.DeletePresets(presetInstanceIds);
     this->FirePresetsChanged(clientId); // fire BEFORE we load a new preset.
-    if (oldSelection != newSelection)
+    if (selectedDeleted && oldSelection != newSelection)
     {
         this->LoadPreset(
             -1, // can't use cached version.
             newSelection);
+    }
+    else if (!selectedDeleted)
+    {
+        newSelection = oldSelection;
     }
     return newSelection;
 }

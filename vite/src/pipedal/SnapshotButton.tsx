@@ -151,10 +151,10 @@ export default class SnapshotButton extends ResizeResponsiveComponent<SnapshotBu
                     onClick={() => { 
                         if (snapshot) this.props.onSelectSnapshot(snapshotIndex); }}
                 >
-                    {/* select background mask*/}
+                    {/* select background mask; must not swallow drag pointer events on the selected scene */}
                     <div style={{position: "absolute", left:0,top:0,right:0,bottom:0, visibility: this.props.selected ? "visible": "hidden",
                         background: isDarkMode() ? "#FFFFFF": "#000000", borderRadius: 16,
-                        opacity: 0.2
+                        opacity: 0.2, pointerEvents: "none"
                     }}
                     />
                     <div

@@ -889,7 +889,12 @@ export
                         {(!this.state.tinyToolBar) && !this.state.performanceView ?
                             (
                                 <AppBar position="absolute"  >
-                                    <Toolbar variant="dense" className={classes.toolBar} style={{ overflow: "clip" }}  >
+                                    <Toolbar variant="dense" className={classes.toolBar} style={{ overflow: "clip" }}
+                                        sx={{
+                                            // Tooltip wrappers must not shrink below their 48px buttons, or the header controls overlap on phones.
+                                            "& > div": { flexShrink: 0 },
+                                            "@media (max-width: 480px)": { "& .MuiIconButton-sizeLarge": { padding: "6px" } }
+                                        }}  >
                                         <IconButtonEx tooltip="Menu"
                                             edge="start"
                                             aria-label="menu"

@@ -535,13 +535,19 @@ void PiPedalModel::PreviewControl(int64_t clientId, int64_t pedalItemId, const s
 void PiPedalModel::OnNotifyLv2StateChanged(uint64_t instanceId)
 {
     // a sent PATCH_Set, or an explicit state changed notification.
-    OnNotifyMaybeLv2StateChanged(instanceId);
+    if (OnNotifyMaybeLv2StateChanged(instanceId))
+    {
+        this->SetPresetChanged(-1, true, false);
+    }
 }
 
-// The plugin notified us that a  path path property changed. The state *purrobably changed.
+// The plugin notified us that a path patch property changed. The state *probably changed.
 bool PiPedalModel::OnNotifyMaybeLv2StateChanged(uint64_t instanceId)
 {
     // one or more received PATCH_Sets, which MAY change the state.
+    // Loading a pedalboard requests path properties back from the plugin; that refreshes
+    // lv2State but is not a user edit, so it must not mark the preset as changed.
+    // Explicit edits already mark the preset changed at their entry points.
     std::lock_guard<std::recursive_mutex> lock(mutex);
     PedalboardItem *item = pedalboard.GetItem(instanceId);
     if (item != nullptr)
@@ -553,13 +559,9 @@ bool PiPedalModel::OnNotifyMaybeLv2StateChanged(uint64_t instanceId)
         bool changed = this->audioHost->UpdatePluginState(*item);
         if (changed)
         {
-
             item->stateUpdateCount(item->stateUpdateCount() + 1);
-
             Lv2PluginState newState = item->lv2State();
-
             FireLv2StateChanged(instanceId, newState);
-            this->SetPresetChanged(-1, true, false);
             return true;
         }
     }
@@ -2002,7 +2004,7 @@ void PiPedalModel::SendSetPatchProperty(
     if (pedalboardItem)
     {
         std::shared_ptr<Lv2PluginInfo> pluginInfo = GetPluginInfo(pedalboardItem->uri_);
-        auto pipedalUi = pluginInfo->piPedalUI();
+        auto pipedalUi = pluginInfo ? pluginInfo->piPedalUI() : nullptr;
         if (pipedalUi)
         {
             auto fileProperty = pipedalUi->GetFileProperty(propertyUri);
@@ -2013,8 +2015,8 @@ void PiPedalModel::SendSetPatchProperty(
                 std::string atomString = abstractPath.to_string();
                 pedalboardItem->pathProperties_[propertyUri] = atomString;
             }
-            this->SetPresetChanged(clientId, true);
         }
+        this->SetPresetChanged(clientId, true);
     }
     LV2_Atom *atomValue = atomConverter.ToAtom(value);
 

@@ -381,7 +381,10 @@ void HotspotManagerImpl::onStartMonitoring()
         this->ethernetDevice->OnStateChanged.add(
             [this](uint32_t, uint32_t, uint32_t)
             {
-                OnEthernetStateChanged(ethernetDevice->State());
+                if (this->ethernetDevice)
+                {
+                    OnEthernetStateChanged(this->ethernetDevice->State());
+                }
             });
 
         wlanDevice = GetDevice(NM_DEVICE_TYPE_WIFI);
@@ -406,20 +409,28 @@ void HotspotManagerImpl::onStartMonitoring()
             [this](uint32_t, uint32_t, uint32_t)
             {
                 // Use WLAN device state, not ethernet
-                OnWlanStateChanged(wlanDevice->State());
+                if (this->wlanDevice)
+                {
+                    OnWlanStateChanged(this->wlanDevice->State());
+                }
             });
         Lv2Log::debug("HotspotManager: state=Monitoring");
         SetState(State::Monitoring);
 
         Lv2Log::info("HotspotManager: Monitoring network status.");
 
-        OnEthernetStateChanged(ethernetDevice->State());
-        OnWlanStateChanged(wlanDevice->State());
+        uint32_t initialEthernetState = ethernetDevice->State();
+        uint32_t initialWlanState = wlanDevice->State();
 
         SetHasWifi(true);
 
         StartScanTimer();
         onAccessPointChanged();
+
+        // State callbacks can close the network manager if starting the hotspot fails.
+        // Read the device states first so this method does not dereference cleared devices.
+        OnEthernetStateChanged(initialEthernetState);
+        OnWlanStateChanged(initialWlanState);
     }
     catch (const std::exception &e)
     {

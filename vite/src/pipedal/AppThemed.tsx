@@ -76,6 +76,8 @@ import FxAmplifierIcon from './svg/fx_amplifier.svg?react';
 import { PerformanceView } from './PerformanceView';
 import ChatIcon from '@mui/icons-material/Chat';
 import MusicNoteIcon from '@mui/icons-material/MusicNote';
+import KeyboardIcon from '@mui/icons-material/Keyboard';
+import KeyboardShortcutsDialog from './KeyboardShortcutsDialog';
 import AiChatDialog from './AiChatDialog';
 import YouTubeDialog from './YouTubeDialog';
 
@@ -318,6 +320,7 @@ type AppState = {
     aboutDialogOpen: boolean;
     aiChatDialogOpen: boolean;
     youtubeDialogOpen: boolean;
+    shortcutsDialogOpen: boolean;
     bankDialogOpen: boolean;
     editBankDialogOpen: boolean;
     zoomedControlOpen: boolean;
@@ -384,6 +387,7 @@ export
             aboutDialogOpen: false,
             aiChatDialogOpen: false,
             youtubeDialogOpen: false,
+            shortcutsDialogOpen: false,
             bankDialogOpen: false,
             editBankDialogOpen: false,
             zoomedControlOpen: false,
@@ -396,6 +400,7 @@ export
         this.errorChangeHandler_ = this.setErrorMessage.bind(this);
         this.beforeUnloadListener = this.beforeUnloadListener.bind(this);
         this.unloadListener = this.unloadListener.bind(this);
+        this.handleGlobalKeyDown = this.handleGlobalKeyDown.bind(this);
         this.stateChangeHandler_ = this.setDisplayState.bind(this);
         this.presetChangedHandler = this.presetChangedHandler.bind(this);
         this.alertMessageChangedHandler = this.alertMessageChangedHandler.bind(this);
@@ -594,10 +599,66 @@ export
         return undefined;
     }
 
-    private beforeUnloadListener(e: Event) {
-        alert("BeforeUnload");
-        this.model_.close();
-        return undefined;
+    private beforeUnloadListener(e: BeforeUnloadEvent) {
+        if (this.model_.presetChanged.get()) {
+            e.preventDefault();
+            e.returnValue = "";
+        }
+    }
+    private isEditableKeyboardTarget(target: EventTarget | null): boolean {
+        const element = target as HTMLElement | null;
+        if (!element || !element.tagName) return false;
+        const tagName = element.tagName;
+        return tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT" || element.isContentEditable
+            || element.getAttribute("role") === "slider" || element.closest('[role="slider"]') !== null;
+    }
+    private hasOpenOverlay(): boolean {
+        const overlays = document.querySelectorAll('[role="dialog"], [role="menu"], [role="listbox"]');
+        for (let i = 0; i < overlays.length; ++i) {
+            const style = window.getComputedStyle(overlays[i]);
+            if (style.display !== "none" && style.visibility !== "hidden") {
+                return true;
+            }
+        }
+        return false;
+    }
+    private handleGlobalKeyDown(event: KeyboardEvent) {
+        if (event.defaultPrevented) return;
+        if (this.state.isDrawerOpen) return;
+        if (this.hasOpenOverlay()) return;
+        const editableTarget = this.isEditableKeyboardTarget(event.target);
+        const modifier = event.ctrlKey || event.metaKey;
+        if (modifier && !event.altKey) {
+            if (!event.shiftKey && event.key.toLowerCase() === "s") {
+                event.preventDefault();
+                if (!editableTarget) {
+                    this.model_.saveCurrentPreset();
+                }
+            }
+            return;
+        }
+        if (event.altKey) return;
+        if (editableTarget) return;
+        if (event.shiftKey) {
+            if (event.key === "PageUp") {
+                event.preventDefault();
+                this.model_.previousBank();
+            } else if (event.key === "PageDown") {
+                event.preventDefault();
+                this.model_.nextBank();
+            }
+            return;
+        }
+        if (event.key === "PageUp") {
+            event.preventDefault();
+            this.model_.previousPreset();
+        } else if (event.key === "PageDown") {
+            event.preventDefault();
+            this.model_.nextPreset();
+        } else if (event.key.length === 1 && event.key >= "1" && event.key <= "6") {
+            event.preventDefault();
+            this.model_.selectSnapshot(parseInt(event.key, 10) - 1);
+        }
     }
     promptForUpdateHandler(newValue: boolean) {
         if (this.model_.enableAutoUpdate) {
@@ -610,6 +671,7 @@ export
 
         super.componentDidMount();
         window.addEventListener("beforeunload", this.beforeUnloadListener);
+        window.addEventListener("keydown", this.handleGlobalKeyDown);
 
         this.model_.errorMessage.addOnChangedHandler(this.errorChangeHandler_);
         this.model_.state.addOnChangedHandler(this.stateChangeHandler_);
@@ -655,6 +717,7 @@ export
         );
 
         window.removeEventListener("beforeunload", this.beforeUnloadListener);
+        window.removeEventListener("keydown", this.handleGlobalKeyDown);
 
         this.model_.promptForUpdate.removeOnChangedHandler(this.promptForUpdateHandler);
         this.model_.errorMessage.removeOnChangedHandler(this.errorChangeHandler_);
@@ -898,6 +961,17 @@ export
                                     </ListItemIcon>
                                     <ListItemText primary='Performance View' />
                                 </ListItemButton>
+                                <ListItemButton key='KeyboardShortcuts'
+                                    onClick={(ev: any) => {
+                                        ev.stopPropagation();
+                                        this.hideDrawer(true);
+                                        this.setState({ shortcutsDialogOpen: true });
+                                    }}>
+                                    <ListItemIcon>
+                                        <KeyboardIcon color='inherit' className={classes.menuIcon} />
+                                    </ListItemIcon>
+                                    <ListItemText primary='Keyboard shortcuts' />
+                                </ListItemButton>
                             </List>
                             <Divider />
                             <ListSubheader className="listSubheader" component="div" id="xnested-list-subheader" style={{ lineHeight: "24px", height: 24, background: "rgba(12,12,12,0.0)" }}
@@ -1064,6 +1138,9 @@ export
                         )}
                         {this.state.youtubeDialogOpen && (
                             <YouTubeDialog open={this.state.youtubeDialogOpen} onClose={() => this.setState({ youtubeDialogOpen: false })} />
+                        )}
+                        {this.state.shortcutsDialogOpen && (
+                            <KeyboardShortcutsDialog open={this.state.shortcutsDialogOpen} onClose={() => this.setState({ shortcutsDialogOpen: false })} />
                         )}
                         {this.state.isSettingsDialogOpen && (
                             <SettingsDialog

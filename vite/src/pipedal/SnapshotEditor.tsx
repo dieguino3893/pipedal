@@ -244,7 +244,7 @@ const SnapshotEditor = withStyles(
             newSnapshot.name = this.state.name;
             newSnapshot.color = this.state.color;
             newSnapshots[selectedSnapshot] = newSnapshot;
-            this.model_.setSnapshots(newSnapshots, selectedSnapshot);
+            this.model_.setSnapshots(newSnapshots, selectedSnapshot, true);
 
             this.props.onOk(selectedSnapshot, this.state.name, this.state.color, newSnapshots);
 

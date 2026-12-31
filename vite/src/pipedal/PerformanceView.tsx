@@ -21,7 +21,7 @@
 import { Theme } from '@mui/material/styles';
 import BankIcon from './svg/ic_bank.svg?react';
 import Typography from '@mui/material/Typography';
-import SaveIconOutline from '@mui/icons-material/Save';
+import SavePresetButton from './SavePresetButton';
 import WithStyles from './WithStyles';
 import { createStyles } from './WithStyles';
 
@@ -283,7 +283,7 @@ export const PerformanceView =
                                             flex: "2 2 auto", display: "flex", flexFlow: "row nowrap", alignItems: "center", marginLeft: 24
 
                                         }}>
-                                            <IconButtonEx tooltip="Previous preset"
+                                            <IconButtonEx tooltip="Previous preset (Page Up)"
                                                 aria-label="previous-preset"
                                                 onClick={() => { this.handlePreviousPreset(); }}
                                                 color="inherit"
@@ -309,20 +309,19 @@ export const PerformanceView =
                                             >
                                                 {
                                                     presets.presets.map((preset) => {
-                                                        let name = preset.name;
-                                                        if (this.state.presets.selectedInstanceId === preset.instanceId && this.state.presetModified) {
-                                                            name += "*";
-                                                        }
                                                         return (
                                                             <MenuItem key={preset.instanceId} value={preset.instanceId} >
-                                                                {name}
+                                                                {preset.name}
+                                                                {(this.state.presets.selectedInstanceId === preset.instanceId && this.state.presetModified) &&
+                                                                    <span style={{ marginLeft: 8, fontSize: "0.75em", opacity: 0.7 }}>(unsaved)</span>
+                                                                }
                                                             </MenuItem>
                                                         );
                                                     })
                                                 }
                                             </Select>
 
-                                            <IconButtonEx tooltip="Next preset"
+                                            <IconButtonEx tooltip="Next preset (Page Down)"
                                                 aria-label="next-preset"
                                                 onClick={() => { this.handleNextPreset(); }}
                                                 color="inherit"
@@ -331,15 +330,7 @@ export const PerformanceView =
                                                 <ArrowForwardIosIcon style={{ opacity: 0.75 }} fontSize={appBarIconSize} />
                                             </IconButtonEx>
 
-                                            <IconButtonEx tooltip="Save preset"
-                                                aria-label="save-preset"
-                                                onClick={() => { this.model.saveCurrentPreset(); }}
-                                                size="medium"
-                                                color="inherit"
-                                                style={{ flexShrink: 0, visibility: this.state.presetModified ? "visible" : "hidden", marginRight: 16 }}
-                                            >
-                                                <SaveIconOutline style={{ opacity: 0.75 }} color="inherit" fontSize={appBarIconSize} />
-                                            </IconButtonEx>
+                                            <SavePresetButton dirty={this.state.presetModified} onSave={() => this.model.saveCurrentPreset()} style={{ marginRight: 16 }} />
                                         </div>
                                         {/********* BANKS *******************/}
 
@@ -455,7 +446,7 @@ export const PerformanceView =
                                         <div/>
                                         {/********* PRESETS *******************/}
 
-                                        <IconButtonEx tooltip="Previous preset"
+                                        <IconButtonEx tooltip="Previous preset (Page Up)"
                                             aria-label="previous-preset"
                                             onClick={() => { this.handlePreviousPreset(); }}
                                             color="inherit"
@@ -482,20 +473,19 @@ export const PerformanceView =
                                         >
                                             {
                                                 presets.presets.map((preset) => {
-                                                    let name = preset.name;
-                                                    if (this.state.presets.selectedInstanceId === preset.instanceId && this.state.presetModified) {
-                                                        name += "*";
-                                                    }
                                                     return (
                                                         <MenuItem key={preset.instanceId} value={preset.instanceId} >
-                                                            {name}
+                                                            {preset.name}
+                                                            {(this.state.presets.selectedInstanceId === preset.instanceId && this.state.presetModified) &&
+                                                                <span style={{ marginLeft: 8, fontSize: "0.75em", opacity: 0.7 }}>(unsaved)</span>
+                                                            }
                                                         </MenuItem>
                                                     );
                                                 })
                                             }
                                         </Select>
 
-                                        <IconButtonEx tooltip="Next preset"
+                                        <IconButtonEx tooltip="Next preset (Page Down)"
                                             aria-label="next-preset"
                                             onClick={() => { this.handleNextPreset(); }}
                                             color="inherit"
@@ -504,15 +494,7 @@ export const PerformanceView =
                                             <ArrowForwardIosIcon style={{ opacity: 0.75 }} fontSize={appBarIconSize} />
                                         </IconButtonEx>
 
-                                        <IconButtonEx tooltip="Save preset"
-                                            aria-label="save-preset"
-                                            onClick={() => { this.model.saveCurrentPreset(); }}
-                                            size="medium"
-                                            color="inherit"
-                                            style={{ flexShrink: 0, visibility: this.state.presetModified ? "visible" : "hidden" }}
-                                        >
-                                            <SaveIconOutline style={{ opacity: 0.75 }} color="inherit" fontSize={appBarIconSize} />
-                                        </IconButtonEx>
+                                        <SavePresetButton dirty={this.state.presetModified} compact={true} onSave={() => this.model.saveCurrentPreset()} />
 
                                     </div>
 

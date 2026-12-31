@@ -1485,11 +1485,11 @@ export class PiPedalModel //implements PiPedalModel
             ));
             this.validatePluginClasses(this.plugin_classes.get());
 
-            this.presets.set(
-                new PresetIndex().deserialize(
-                    await this.getWebSocket().request<PresetIndex>("getPresets")
-                )
+            let initialPresets = new PresetIndex().deserialize(
+                await this.getWebSocket().request<PresetIndex>("getPresets")
             );
+            this.presets.set(initialPresets);
+            this.presetChanged.set(initialPresets.presetChanged);
             this.wifiConfigSettings.set(
                 new WifiConfigSettings().deserialize(
                     await this.getWebSocket().request<any>("getWifiConfigSettings")
@@ -1786,21 +1786,37 @@ export class PiPedalModel //implements PiPedalModel
 
     }
 
+    hasUnsavedChanges(): boolean {
+        return this.presetChanged.get();
+    }
+    confirmDiscardUnsavedChanges(action: string): boolean {
+        if (!this.hasUnsavedChanges()) return true;
+        return window.confirm("You have unsaved changes in this preset.\n\n" + action + " will discard them. Continue?");
+    }
     nextBank() {
+        if (!this.confirmDiscardUnsavedChanges("Switching banks")) return;
         this.webSocket?.send("nextBank");
     }
     previousBank() {
+        if (!this.confirmDiscardUnsavedChanges("Switching banks")) return;
         this.webSocket?.send("previousBank");
     }
     nextPreset() {
+        if (!this.confirmDiscardUnsavedChanges("Changing preset")) return;
         this.webSocket?.send("nextPreset");
     }
     previousPreset() {
+        if (!this.confirmDiscardUnsavedChanges("Changing preset")) return;
         this.webSocket?.send("previousPreset");
     }
 
 
     selectSnapshot(index: number) {
+        if (index >= 0) {
+            let snapshots = this.pedalboard.get().snapshots;
+            if (index >= snapshots.length || !snapshots[index]) return;
+            if (!this.confirmDiscardUnsavedChanges("Changing scene")) return;
+        }
         this.webSocket?.send("setSnapshot", index);
     }
 
@@ -1829,7 +1845,7 @@ export class PiPedalModel //implements PiPedalModel
             }
         }
     }
-    setSnapshots(snapshots: (Snapshot | null)[], selectedSnapshot: number) {
+    setSnapshots(snapshots: (Snapshot | null)[], selectedSnapshot: number, persist: boolean = false) {
         let pedalboard = this.pedalboard.get().clone();
         pedalboard.snapshots = snapshots;
         pedalboard.selectedSnapshot = selectedSnapshot;
@@ -1838,6 +1854,9 @@ export class PiPedalModel //implements PiPedalModel
         this.setModelPedalboard(pedalboard);
 
         this.webSocket?.send("setSnapshots", { snapshots: pedalboard.snapshots, selectedSnapshot: selectedSnapshot });
+        if (persist) {
+            this.saveCurrentPreset();
+        }
     }
 
     setInputVolume(volume_db: number): void {
@@ -2416,7 +2435,7 @@ export class PiPedalModel //implements PiPedalModel
             .request<number>("saveCurrentPresetAs", request)
             .then((newPresetId) => {
                 if (bankInstanceId === this.banks.get().selectedBank) {
-                    this.loadPreset(newPresetId);
+                    this.loadPreset(newPresetId, true);
                 }
                 return newPresetId;
             });
@@ -2530,9 +2549,9 @@ export class PiPedalModel //implements PiPedalModel
     }
 
 
-    loadPreset(instanceId: number): void {
+    loadPreset(instanceId: number, force: boolean = false): void {
+        if (!force && !this.confirmDiscardUnsavedChanges("Loading another preset")) return;
         this.webSocket?.send("loadPreset", instanceId);
-
     }
     updatePresets(presets: PresetIndex): Promise<void> {
         return nullCast(this.webSocket).request<void>("updatePresets", presets);
@@ -2754,6 +2773,9 @@ export class PiPedalModel //implements PiPedalModel
         return result;
     }
     openBank(bankId: number): Promise<void> {
+        if (!this.confirmDiscardUnsavedChanges("Switching banks")) {
+            return Promise.resolve();
+        }
         let result = new Promise<void>((resolve, reject) => {
             if (this.webSocket) {
                 this.webSocket.request<void>("openBank", bankId)

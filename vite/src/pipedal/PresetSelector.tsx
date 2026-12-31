@@ -21,7 +21,7 @@ import { SyntheticEvent } from 'react';
 import ArrowRightIcon from '@mui/icons-material/ArrowRight';
 import IconButtonEx from './IconButtonEx';
 import { PiPedalModel, PiPedalModelFactory, PresetIndex } from './PiPedalModel';
-import SaveIconOutline from '@mui/icons-material/Save';
+import SavePresetButton from './SavePresetButton';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { Theme } from '@mui/material/styles';
 import WithStyles from './WithStyles';
@@ -209,9 +209,10 @@ const PresetSelector =
                 let currentPresets = this.model.presets.get();
                 let item = currentPresets.getItem(currentPresets.selectedInstanceId);
                 if (item == null) return;
+                if (!this.model.confirmDiscardUnsavedChanges("Creating a new preset")) return;
                 this.model.newPresetItem(currentPresets.selectedInstanceId)
                     .then((instanceId) => {
-                        this.model.loadPreset(instanceId);
+                        this.model.loadPreset(instanceId, true);
                     })
                     .catch((error) => {
                         this.showError(error);
@@ -352,12 +353,7 @@ const PresetSelector =
                         justifyContent: "left", flexWrap: "nowrap", alignItems: "center", height: "100%", position: "relative"
                     }}>
                         <div style={{ flex: "0 0 auto" }}>
-                            <IconButtonEx tooltip="Save current preset"
-                                style={{ flex: "0 0 auto", color: "#FFFFFF" }}
-                                onClick={(e) => { this.handleSave(); }}
-                                size="large">
-                                <SaveIconOutline style={{ opacity: 0.75 }} color="inherit" />
-                            </IconButtonEx>
+                            <SavePresetButton dirty={presets.presetChanged} compact={this.windowSize.width < 700} onSave={() => this.handleSave()} />
                         </div>
 
                         <div style={{ flex: "1 1 auto", minWidth: 60, maxWidth: 300, position: "relative", paddingRight: 12 }} >
@@ -378,9 +374,9 @@ const PresetSelector =
                                     presets.presets.map((preset) => {
                                         return (
                                             <MenuItem key={preset.instanceId} value={preset.instanceId} >
-                                                {(presets.presetChanged && preset.instanceId === presets.selectedInstanceId)
-                                                    ? (preset.name + "*")
-                                                    : (preset.name)
+                                                {preset.name}
+                                                {(presets.presetChanged && preset.instanceId === presets.selectedInstanceId) &&
+                                                    <span style={{ marginLeft: 8, fontSize: "0.75em", opacity: 0.7 }}>(unsaved)</span>
                                                 }
                                             </MenuItem>
                                         );

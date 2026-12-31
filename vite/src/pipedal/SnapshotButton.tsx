@@ -132,10 +132,8 @@ export default class SnapshotButton extends ResizeResponsiveComponent<SnapshotBu
             bordercolor = color = getBackgroundColor("grey");
         }
         let title = snapshot ? snapshot.name : "<unassigned>";
-        if (modified) {
-            title = title + "*";
-        }
         let disabled = snapshot === null;
+        let saveSceneLabel = "Save scene " + (snapshotIndex + 1) + (snapshot ? ": " + snapshot.name : "");
 
         let fontSize = (16*uiScale) + "px";
         return (
@@ -192,20 +190,30 @@ export default class SnapshotButton extends ResizeResponsiveComponent<SnapshotBu
                         </div>
                     </div>
                 </ButtonBase >
+                {modified && (
+                    <div style={{
+                        position: "absolute", top: 10, right: 12, padding: "2px 8px", borderRadius: 12,
+                        background: "rgba(0,0,0,0.6)", color: "#FFD54F", fontSize: 11, fontWeight: 700,
+                        letterSpacing: 0.4, pointerEvents: "none"
+                    }}>UNSAVED</div>
+                )}
 
                 <div style={{ flexGrow: 0, position: "absolute", bottom: 0, right: 0, paddingBottom: 12, marginRight: 12 }} >
                     {!this.props.collapseButtons ? (
                         <div style={{ marginRight: 8, display: "flex", flexFlow: "row nowrap" }}>
-                            <Button variant="dialogSecondary" startIcon={<SaveIconOutline />} color="inherit" style={{ textTransform: "none" }}
+                            <Button variant={modified ? "contained" : "dialogSecondary"} startIcon={<SaveIconOutline />}
+                                color={modified ? "warning" : "inherit"} style={{ textTransform: "none" }}
+                                aria-label={saveSceneLabel}
                                 onMouseDown={(ev) => { ev.stopPropagation(); /*don't prop to card*/ }}
                                 onMouseUp={(ev) => { ev.stopPropagation(); /*don't prop to card*/ }}
                                 disabled={false}
                                 onClick={(ev) => { ev.stopPropagation(); this.props.onSaveSnapshot(snapshotIndex); }}
 
                             >
-                                Save
+                                Save scene
                             </Button>
                             <Button variant="dialogSecondary" color="inherit" startIcon={<EditIconOutline />} style={{ textTransform: "none" }}
+                                aria-label={"Edit scene " + (snapshotIndex + 1)}
                                 onMouseDown={(ev) => { ev.stopPropagation();  /*don't prop to card*/ }}
                                 onMouseUp={(ev) => { ev.stopPropagation(); /*don't prop to card*/ }}
                                 disabled={disabled}
@@ -219,13 +227,14 @@ export default class SnapshotButton extends ResizeResponsiveComponent<SnapshotBu
                     ) : (
                         <div style={{ marginLeft: "auto", marginRight: 8, display: "flex", flexFlow: "row nowrap" }}>
                             <div style={{ flexGrow: 1, flexBasis: 1 }} ></div>
-                            <IconButtonEx tooltip="Save snapshot" color="inherit" style={{ opacity: 0.66 }} disabled={false}
+                            <IconButtonEx tooltip="Save scene" aria-label={saveSceneLabel} color="inherit"
+                                style={{ opacity: modified ? 1 : 0.66, color: modified ? "#FFD54F" : undefined }} disabled={false}
                                 onMouseDown={(ev) => { ev.stopPropagation(); /*don't prop to card*/ }}
                                 onClick={() => { this.props.onSaveSnapshot(snapshotIndex); }}
                             >
                                 <SaveIconOutline />
                             </IconButtonEx>
-                            <IconButtonEx tooltip="Edit snapshot" color="inherit" disabled={disabled} style={{ opacity: 0.66 }}
+                            <IconButtonEx tooltip="Edit scene" aria-label={"Edit scene " + (snapshotIndex + 1)} color="inherit" disabled={disabled} style={{ opacity: 0.66 }}
                                 onMouseDown={(ev) => { ev.stopPropagation();  /*don't prop to card*/ }}
                                 onClick={() => { this.props.onEditSnapshot(snapshotIndex); }}
 

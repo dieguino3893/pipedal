@@ -23,10 +23,14 @@
 */
 
 import React from 'react';
+import ButtonEx from './ButtonEx';
+import SaveIconOutline from '@mui/icons-material/Save';
+import Typography from '@mui/material/Typography';
 import SnapshotButton from './SnapshotButton';
 import { Pedalboard, Snapshot } from './Pedalboard';
 import { PiPedalModel, PiPedalModelFactory } from './PiPedalModel';
 import ResizeResponsiveComponent from './ResizeResponsiveComponent';
+import { isDarkMode } from './DarkMode';
 
 import SnapshotPropertiesDialog from './SnapshotPropertiesDialog';
 
@@ -49,6 +53,7 @@ export interface SnapshotPanelState {
     editing: boolean,
     editId: number,
     selectedSnapshot: number,
+    presetChanged: boolean,
     dragFromIndex: number,
     dragTargetIndex: number
 
@@ -72,12 +77,14 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
             editColor: "",
             editing: false,
             editId: 0,
+            presetChanged: this.model.presetChanged.get(),
             dragFromIndex: -1,
             dragTargetIndex: -1
 
         };
         this.onPedalboardChanged = this.onPedalboardChanged.bind(this);
         this.onSelectedSnapshotChanged = this.onSelectedSnapshotChanged.bind(this);
+        this.onPresetChangedChanged = this.onPresetChangedChanged.bind(this);
         this.handleSnapshotPointerMove = this.handleSnapshotPointerMove.bind(this);
         this.handleSnapshotPointerUp = this.handleSnapshotPointerUp.bind(this);
         this.handleSnapshotPointerCancel = this.handleSnapshotPointerCancel.bind(this);
@@ -228,6 +235,9 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
     onSelectedSnapshotChanged(value: number) {
         this.setState({ selectedSnapshot: value })
     }
+    onPresetChangedChanged(value: boolean) {
+        this.setState({ presetChanged: value });
+    }
     onPedalboardChanged(value: Pedalboard) {
         // boofs our current edit, oh well. we can't track property across a structural change.
         this.setState({
@@ -239,6 +249,7 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
         super.componentDidMount();
         this.model.pedalboard.addOnChangedHandler(this.onPedalboardChanged);
         this.model.selectedSnapshot.addOnChangedHandler(this.onSelectedSnapshotChanged);
+        this.model.presetChanged.addOnChangedHandler(this.onPresetChangedChanged);
         this.setState({
             snapshots: this.getCurrentSnapshots(),
             selectedSnapshot: this.getSelectedSnapshot()
@@ -248,6 +259,7 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
     componentWillUnmount(): void {
         super.componentWillUnmount();
         this.removeDragListeners();
+        this.model.presetChanged.removeOnChangedHandler(this.onPresetChangedChanged);
         this.model.selectedSnapshot.removeOnChangedHandler(this.onSelectedSnapshotChanged);
         this.model.pedalboard.removeOnChangedHandler(this.onPedalboardChanged)
 
@@ -395,7 +407,7 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
                 snapshots: snapshots,
                 snapshotPropertiesDialogOpen: false
             });
-            this.model.setSnapshots(snapshots, index);
+            this.model.setSnapshots(snapshots, index, true);
 
 
 
@@ -405,6 +417,13 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
 
     render() {
         let snapshots = this.state.snapshots;
+        let selectedSnapshotIndex = this.state.selectedSnapshot;
+        let canSaveScene = selectedSnapshotIndex >= 0
+            && selectedSnapshotIndex < snapshots.length
+            && snapshots[selectedSnapshotIndex] !== null;
+        let statusColor = this.state.presetChanged
+            ? (isDarkMode() ? "#FFB74D" : "#8A4B00")
+            : (isDarkMode() ? "#A5D6A7" : "#2E7D32");
         return (
             <div style={{
                 flex: "1 1 auto",
@@ -413,9 +432,23 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
                 paddingLeft: 16, paddingRight: 16, paddingTop: 0, paddingBottom: 24,
                 display: "flex", flexFlow: "column nowrap", alignContent: "stretch", justifyContent: "stretch"
             }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flex: "0 0 auto", minHeight: 36 }}>
+                    <Typography variant="body2" role="status" aria-live="polite" style={{ fontWeight: 600, color: statusColor }}>
+                        {this.state.presetChanged ? "Unsaved changes" : "All changes saved"}
+                    </Typography>
+                    <div style={{ flex: "1 1 auto" }} />
+                    <ButtonEx variant="contained" color="primary" size="small" startIcon={<SaveIconOutline />}
+                        tooltip="Save current sound to selected scene and write it to disk"
+                        disabled={!canSaveScene}
+                        aria-label="Save selected scene"
+                        onClick={() => { if (canSaveScene) this.onSaveSnapshot(selectedSnapshotIndex); }}
+                        style={{ textTransform: "none", whiteSpace: "nowrap" }}>
+                        Save selected scene
+                    </ButtonEx>
+                </div>
 
                 <div style={{
-                    flexGrow: 1, flexShrink: 1, flexBasis: 1,
+                    flexGrow: 1, flexShrink: 1, flexBasis: 1, minHeight: 0,
 
                     display: "flex",
                     flexFlow: this.state.portraitOrientation ?

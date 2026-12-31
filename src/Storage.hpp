@@ -56,6 +56,8 @@ class UserSettings {
 public:
     std::string governor_ = "performance";
     bool showStatusMonitor_ = true;
+    float main_output_volume_db_ = 0;
+    float aux_output_volume_db_ = 0;
     DECLARE_JSON_MAP(UserSettings);
 };
 
@@ -274,6 +276,14 @@ public:
 
     void SetShowStatusMonitor(bool show);
     bool GetShowStatusMonitor() const;
+    void SetGlobalOutputVolume(float mainVolumeDb, float auxVolumeDb);
+    float GetMainOutputVolumeDb() const;
+    float GetAuxOutputVolumeDb() const;
+    std::vector<std::shared_ptr<Snapshot>> GetPresetSnapshots(int64_t bankInstanceId, int64_t presetInstanceId, Pedalboard *currentPedalboard);
+    void CopySnapshot(
+        int64_t sourceBankInstanceId, int64_t sourcePresetInstanceId, int32_t sourceSnapshotIndex,
+        int64_t targetBankInstanceId, int64_t targetPresetInstanceId, int32_t targetSnapshotIndex,
+        Pedalboard *currentPedalboard);
     void SetSystemMidiBindings(const std::vector<MidiBinding>&bindings);
     std::vector<MidiBinding> GetSystemMidiBindings();
     void DeleteSampleFile(const std::filesystem::path &fileName);

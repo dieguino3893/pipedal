@@ -529,6 +529,22 @@ export interface SnapshotModifiedEvent {
     modified: boolean;
 };
 
+export interface GlobalOutputVolumeState {
+    main_volume_db: number;
+    aux_volume_db: number;
+};
+
+export interface GlobalPlayerState {
+    file: string;
+    loaded: boolean;
+    playing: boolean;
+    loading: boolean;
+    position: number;
+    duration: number;
+    volume_db: number;
+    error: string;
+};
+
 
 export class PiPedalModel //implements PiPedalModel 
 {
@@ -573,6 +589,7 @@ export class PiPedalModel //implements PiPedalModel
     alertMessage: ObservableProperty<string> = new ObservableProperty<string>("");
 
     showStatusMonitor: ObservableProperty<boolean> = new ObservableProperty<boolean>(true);
+    globalOutputVolume: ObservableProperty<GlobalOutputVolumeState> = new ObservableProperty<GlobalOutputVolumeState>({ main_volume_db: 0, aux_volume_db: 0 });
 
     pedalboard: ObservableProperty<Pedalboard> = new ObservableProperty<Pedalboard>(new Pedalboard());
     presetChanged: ObservableProperty<boolean> = new ObservableProperty<boolean>(false);
@@ -890,6 +907,9 @@ export class PiPedalModel //implements PiPedalModel
         } else if (message === "onShowStatusMonitorChanged") {
             let value = body as boolean;
             this.showStatusMonitor.set(value);
+        } else if (message === "onGlobalOutputVolumeChanged") {
+            let state = body as GlobalOutputVolumeState;
+            this.globalOutputVolume.set({ main_volume_db: state.main_volume_db, aux_volume_db: state.aux_volume_db });
         } else if (message === "onChannelRouterSettingsChanged") {
             let channelRouterSettingChangedBody = body as ChannelRouterSettingsChangedBody;
             let channelRouterSettings = new ChannelRouterSettings().deserialize(
@@ -1504,6 +1524,9 @@ export class PiPedalModel //implements PiPedalModel
             this.showStatusMonitor.set(
                 await this.getWebSocket().request<boolean>("getShowStatusMonitor")
             );
+            this.globalOutputVolume.set(
+                await this.getWebSocket().request<GlobalOutputVolumeState>("getGlobalOutputVolume")
+            );
             this.jackServerSettings.set(
                 new JackServerSettings().deserialize(
                     await this.getWebSocket().request<any>("getJackServerSettings")
@@ -1857,6 +1880,59 @@ export class PiPedalModel //implements PiPedalModel
         if (persist) {
             this.saveCurrentPreset();
         }
+    }
+
+    requestPresetSnapshots(bankInstanceId: number, presetInstanceId: number): Promise<(Snapshot | null)[]> {
+        return nullCast(this.webSocket).request<{ snapshots: (Snapshot | null)[] }>("requestPresetSnapshots", {
+            bankInstanceId: bankInstanceId,
+            presetInstanceId: presetInstanceId
+        }).then(result => Snapshot.deserializeArray(result.snapshots ?? []));
+    }
+
+    async copySnapshot(
+        sourceBankInstanceId: number, sourcePresetInstanceId: number, sourceSnapshotIndex: number,
+        targetBankInstanceId: number, targetPresetInstanceId: number, targetSnapshotIndex: number): Promise<void> {
+        await nullCast(this.webSocket).request<void>("copySnapshot", {
+            sourceBankInstanceId: sourceBankInstanceId,
+            sourcePresetInstanceId: sourcePresetInstanceId,
+            sourceSnapshotIndex: sourceSnapshotIndex,
+            targetBankInstanceId: targetBankInstanceId,
+            targetPresetInstanceId: targetPresetInstanceId,
+            targetSnapshotIndex: targetSnapshotIndex
+        });
+    }
+
+    setGlobalOutputVolume(mainVolumeDb: number, auxVolumeDb: number): void {
+        this.globalOutputVolume.set({ main_volume_db: mainVolumeDb, aux_volume_db: auxVolumeDb });
+        this.webSocket?.send("setGlobalOutputVolume", { main_volume_db: mainVolumeDb, aux_volume_db: auxVolumeDb });
+    }
+    previewGlobalOutputVolume(mainVolumeDb: number, auxVolumeDb: number): void {
+        this.webSocket?.send("previewGlobalOutputVolume", { main_volume_db: mainVolumeDb, aux_volume_db: auxVolumeDb });
+    }
+
+    getGlobalAudioPlayerState(): Promise<GlobalPlayerState> {
+        return nullCast(this.webSocket).request<GlobalPlayerState>("getGlobalAudioPlayerState");
+    }
+    getGlobalAudioFiles(): Promise<string[]> {
+        return nullCast(this.webSocket).request<string[]>("getGlobalAudioFiles");
+    }
+    loadGlobalAudioFile(relativePath: string): Promise<void> {
+        return nullCast(this.webSocket).request<void>("loadGlobalAudioFile", relativePath);
+    }
+    playGlobalAudio(): Promise<void> {
+        return nullCast(this.webSocket).request<void>("globalAudioPlay");
+    }
+    pauseGlobalAudio(): Promise<void> {
+        return nullCast(this.webSocket).request<void>("globalAudioPause");
+    }
+    stopGlobalAudio(): Promise<void> {
+        return nullCast(this.webSocket).request<void>("globalAudioStop");
+    }
+    seekGlobalAudio(seconds: number): Promise<void> {
+        return nullCast(this.webSocket).request<void>("globalAudioSeek", seconds);
+    }
+    setGlobalAudioVolume(db: number): Promise<void> {
+        return nullCast(this.webSocket).request<void>("setGlobalAudioVolume", db);
     }
 
     setInputVolume(volume_db: number): void {

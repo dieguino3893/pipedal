@@ -41,6 +41,7 @@
 #include "CrashGuard.hpp"
 #include <iostream>
 #include <iomanip>
+#include <atomic>
 #include "ChannelRouterSettings.hpp"
 
 #include "CpuUse.hpp"
@@ -299,6 +300,8 @@ namespace pipedal
 
 #endif
         uint32_t sampleRate = 0;
+        std::atomic<float> mainOutputGain{1.0f};
+        std::atomic<float> auxOutputGain{1.0f};
 
         uint32_t bufferSize = 0;
         uint32_t numberOfBuffers = 0;
@@ -2005,50 +2008,28 @@ namespace pipedal
         std::vector<MixOp> mixOps;
 
         PIPEDAL_NON_INLINE 
-        void AddMixCopyOp(float*inputBuffer, float*outputBuffer)
+        void AddMixCopyOp(std::atomic<float> *gain, float scale, float*inputBuffer, float*outputBuffer)
         {
-            mixOps.push_back([inputBuffer,outputBuffer](size_t nFrames) {
+            mixOps.push_back([gain,scale,inputBuffer,outputBuffer](size_t nFrames) {
+                float g = scale * gain->load(std::memory_order_relaxed);
                 float*PIPEDAL_RESTRICT pIn = inputBuffer;
                 float*PIPEDAL_RESTRICT pOut = outputBuffer;
                 for (size_t i = 0; i < nFrames; ++i)
                 {
-                    pOut[i] = pIn[i];
+                    pOut[i] = g * pIn[i];
                 }
             });
         }
         PIPEDAL_NON_INLINE 
-        void AddMixAddOp(float*inputBuffer, float*outputBuffer)
+        void AddMixAddOp(std::atomic<float> *gain, float scale, float*inputBuffer, float*outputBuffer)
         {
-            mixOps.push_back([inputBuffer,outputBuffer](size_t nFrames) {
+            mixOps.push_back([gain,scale,inputBuffer,outputBuffer](size_t nFrames) {
+                float g = scale * gain->load(std::memory_order_relaxed);
                 float*PIPEDAL_RESTRICT pIn = inputBuffer;
                 float*PIPEDAL_RESTRICT pOut = outputBuffer;
                 for (size_t i = 0; i < nFrames; ++i)
                 {
-                    pOut[i] += pIn[i];
-                }
-            });
-        }
-        PIPEDAL_NON_INLINE 
-        void AddMixCopyOp(float scale, float*inputBuffer, float*outputBuffer)
-        {
-            mixOps.push_back([scale,inputBuffer,outputBuffer](size_t nFrames) {
-                float*PIPEDAL_RESTRICT pIn = inputBuffer;
-                float*PIPEDAL_RESTRICT pOut = outputBuffer;
-                for (size_t i = 0; i < nFrames; ++i)
-                {
-                    pOut[i] = scale*pIn[i];
-                }
-            });
-        }
-        PIPEDAL_NON_INLINE 
-        void AddMixAddOp(float scale, float*inputBuffer, float*outputBuffer)
-        {
-            mixOps.push_back([scale,inputBuffer,outputBuffer](size_t nFrames) {
-                float*PIPEDAL_RESTRICT pIn = inputBuffer;
-                float*PIPEDAL_RESTRICT pOut = outputBuffer;
-                for (size_t i = 0; i < nFrames; ++i)
-                {
-                    pOut[i] += scale*pIn[i];
+                    pOut[i] += g * pIn[i];
                 }
             });
         }
@@ -2058,7 +2039,7 @@ namespace pipedal
 
             for (size_t i = 0; i < this->channelSelection.mainOutputChannels().size(); ++i) {
                 size_t outputChannel = this->channelSelection.mainOutputChannels()[i];
-                AddMixCopyOp(this->mainPlaybackBuffers[i],this->devicePlaybackBuffers[outputChannel]);
+                AddMixCopyOp(&this->mainOutputGain, 1.0f, this->mainPlaybackBuffers[i],this->devicePlaybackBuffers[outputChannel]);
                 usedOutputChannels.insert(outputChannel);
             }
             if (channelSelection.auxInputChannels().size() <= channelSelection.auxOutputChannels().size())
@@ -2079,9 +2060,9 @@ namespace pipedal
                     }
                     if (usedOutputChannels.contains(outputChannel))
                     {
-                        AddMixAddOp(this->deviceCaptureBuffers[inputChannel],this->devicePlaybackBuffers[outputChannel]);
+                        AddMixAddOp(&this->auxOutputGain, 1.0f, this->deviceCaptureBuffers[inputChannel],this->devicePlaybackBuffers[outputChannel]);
                     } else {
-                        AddMixCopyOp(this->deviceCaptureBuffers[inputChannel],this->devicePlaybackBuffers[outputChannel]);
+                        AddMixCopyOp(&this->auxOutputGain, 1.0f, this->deviceCaptureBuffers[inputChannel],this->devicePlaybackBuffers[outputChannel]);
                     }
                     usedOutputChannels.insert(outputChannel);
                 }
@@ -2092,9 +2073,9 @@ namespace pipedal
                     size_t outputChannel = this->channelSelection.auxOutputChannels()[i];
                     if (usedOutputChannels.contains(outputChannel))
                     {
-                        AddMixAddOp(scale,this->auxCaptureBuffers[0],this->devicePlaybackBuffers[outputChannel]);
+                        AddMixAddOp(&this->auxOutputGain, scale, this->auxCaptureBuffers[0],this->devicePlaybackBuffers[outputChannel]);
                     } else {
-                        AddMixCopyOp(scale,this->auxCaptureBuffers[0],this->devicePlaybackBuffers[outputChannel]);
+                        AddMixCopyOp(&this->auxOutputGain, scale, this->auxCaptureBuffers[0],this->devicePlaybackBuffers[outputChannel]);
                     }
                     usedOutputChannels.insert(outputChannel);
                 }
@@ -2175,6 +2156,11 @@ namespace pipedal
         virtual void SetAlsaSequencer(AlsaSequencer::ptr alsaSequencer) override
         {
             this->alsaSequencer = alsaSequencer;
+        }
+        virtual void SetOutputGains(float mainGain, float auxGain) override
+        {
+            this->mainOutputGain.store(mainGain, std::memory_order_relaxed);
+            this->auxOutputGain.store(auxGain, std::memory_order_relaxed);
         }
 
         virtual size_t DeviceInputBufferCount() const override

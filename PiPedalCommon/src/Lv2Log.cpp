@@ -23,6 +23,9 @@
 #include <iostream>
 #include <chrono>
 #include <iomanip>
+#include <sstream>
+#include <ctime>
+#include <pthread.h>
 
 using namespace pipedal;
 
@@ -34,7 +37,17 @@ using namespace pipedal;
 static auto timeZero = std::chrono::system_clock::now();
 bool Lv2Log::show_time_ = true;
 
-std::string timeTag()
+static std::string threadTag()
+{
+    char name[16] = {0};
+    if (pthread_getname_np(pthread_self(), name, sizeof(name)) == 0 && name[0] != '\0')
+    {
+        return std::string(name);
+    }
+    return "ppdl";
+}
+
+static std::string timeTag()
 {
     if (!Lv2Log::show_time()) return "";
 
@@ -42,16 +55,14 @@ std::string timeTag()
 
     auto now = std::chrono::system_clock::now();
     std::time_t now_c = std::chrono::system_clock::to_time_t(now);
+    auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
 
-   auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
-
+    struct tm localTime {};
+    localtime_r(&now_c, &localTime);
 
     std::stringstream s;
-
-    using namespace std;
-    s << std::put_time(std::localtime(&now_c), "%Y-%m-%d %H:%M:%S") << "." << std::setw(3) << std::setfill('0') << milliseconds.count() << " ";
+    s << std::put_time(&localTime, "%Y-%m-%d %H:%M:%S") << "." << std::setw(3) << std::setfill('0') << milliseconds.count() << " ";
     return s.str();
-    
 }
 class StdErrLogger : public Lv2Logger
 {
@@ -63,23 +74,23 @@ class StdErrLogger : public Lv2Logger
     virtual void onError(const char* message)
     {
         std::lock_guard lock(m);
-        std::cerr << timeTag() << "ERR: " << message << std::endl;
+        std::cerr << timeTag() << "ERR [" << threadTag() << "]: " << message << std::endl;
     }
     virtual void onWarning(const char* message)
     {
         std::lock_guard lock(m);
-        std::cerr  << timeTag() << "WRN: " << message << std::endl;
+        std::cerr << timeTag() << "WRN [" << threadTag() << "]: " << message << std::endl;
     }
 
     virtual void onDebug(const char* message)
     {
         std::lock_guard lock(m);
-        std::cerr  << timeTag() << "DBG: " << message << std::endl;
+        std::cerr << timeTag() << "DBG [" << threadTag() << "]: " << message << std::endl;
     }
     virtual void onInfo(const char* message)
     {
         std::lock_guard lock(m);
-        std::cerr  << timeTag()  << "INF: " << message << std::endl;
+        std::cerr << timeTag() << "INF [" << threadTag() << "]: " << message << std::endl;
     }
 };
 
@@ -89,28 +100,31 @@ LogLevel Lv2Log::log_level_ = LogLevel::Debug;
 
 void Lv2Log::v_error(const char *format, va_list arglist)
 {
-    char buffer[512];
+    char buffer[4096];
     vsnprintf(buffer,sizeof(buffer),format,arglist);
+    buffer[sizeof(buffer)-1] = '\0';
     logger_->onError(buffer);
 }
 void Lv2Log::v_warning(const char *format, va_list arglist)
 {
-    char buffer[512];
+    char buffer[4096];
     vsnprintf(buffer,sizeof(buffer),format,arglist);
+    buffer[sizeof(buffer)-1] = '\0';
     logger_->onWarning(buffer);
 }
 void Lv2Log::v_debug(const char *format, va_list arglist)
 {
-    char buffer[512];
+    char buffer[4096];
     vsnprintf(buffer,sizeof(buffer),format,arglist);
+    buffer[sizeof(buffer)-1] = '\0';
     logger_->onDebug(buffer);
 }
 void Lv2Log::v_info(const char *format, va_list arglist)
 {
-    char buffer[512];
+    char buffer[4096];
     vsnprintf(buffer,sizeof(buffer),format,arglist);
+    buffer[sizeof(buffer)-1] = '\0';
     logger_->onInfo(buffer);
-
 }
 
 

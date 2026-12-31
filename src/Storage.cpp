@@ -30,6 +30,7 @@
 #include <fstream>
 #include "Lv2Log.hpp"
 #include <map>
+#include <unordered_map>
 #include <sys/stat.h>
 #include "PiPedalUI.hpp"
 #include "PluginHost.hpp"
@@ -1600,6 +1601,189 @@ void Storage::SetShowStatusMonitor(bool show)
 bool Storage::GetShowStatusMonitor() const
 {
     return this->userSettings.showStatusMonitor_;
+}
+
+void Storage::SetGlobalOutputVolume(float mainVolumeDb, float auxVolumeDb)
+{
+    this->userSettings.main_output_volume_db_ = mainVolumeDb;
+    this->userSettings.aux_output_volume_db_ = auxVolumeDb;
+    SaveUserSettings();
+}
+
+float Storage::GetMainOutputVolumeDb() const
+{
+    return this->userSettings.main_output_volume_db_;
+}
+
+float Storage::GetAuxOutputVolumeDb() const
+{
+    return this->userSettings.aux_output_volume_db_;
+}
+
+std::vector<std::shared_ptr<Snapshot>> Storage::GetPresetSnapshots(
+    int64_t bankInstanceId,
+    int64_t presetInstanceId,
+    Pedalboard *currentPedalboard)
+{
+    Pedalboard pedalboard;
+    if (bankInstanceId == bankIndex.selectedBank())
+    {
+        if (presetInstanceId == currentBank.selectedPreset() && currentPedalboard != nullptr)
+        {
+            pedalboard = *currentPedalboard;
+        }
+        else
+        {
+            pedalboard = currentBank.getItem(presetInstanceId).preset();
+        }
+    }
+    else
+    {
+        auto indexEntry = bankIndex.getBankIndexEntry(bankInstanceId);
+        BankFile bankFile;
+        LoadBankFile(indexEntry.name(), &bankFile);
+        pedalboard = bankFile.getItem(presetInstanceId).preset();
+    }
+    std::vector<std::shared_ptr<Snapshot>> result;
+    result.reserve(pedalboard.snapshots().size());
+    for (auto &snapshot : pedalboard.snapshots())
+    {
+        if (snapshot)
+        {
+            result.push_back(std::make_shared<Snapshot>(*snapshot));
+        }
+        else
+        {
+            result.push_back(nullptr);
+        }
+    }
+    return result;
+}
+
+void Storage::CopySnapshot(
+    int64_t sourceBankInstanceId, int64_t sourcePresetInstanceId, int32_t sourceSnapshotIndex,
+    int64_t targetBankInstanceId, int64_t targetPresetInstanceId, int32_t targetSnapshotIndex,
+    Pedalboard *currentPedalboard)
+{
+    if (sourceSnapshotIndex < 0 || sourceSnapshotIndex >= 6 || targetSnapshotIndex < 0 || targetSnapshotIndex >= 6)
+    {
+        throw PiPedalException("Invalid scene slot.");
+    }
+
+    Pedalboard sourcePedalboard;
+    if (sourceBankInstanceId == bankIndex.selectedBank())
+    {
+        if (sourcePresetInstanceId == currentBank.selectedPreset() && currentPedalboard != nullptr)
+        {
+            sourcePedalboard = *currentPedalboard;
+        }
+        else
+        {
+            sourcePedalboard = currentBank.getItem(sourcePresetInstanceId).preset();
+        }
+    }
+    else
+    {
+        auto indexEntry = bankIndex.getBankIndexEntry(sourceBankInstanceId);
+        BankFile bankFile;
+        LoadBankFile(indexEntry.name(), &bankFile);
+        sourcePedalboard = bankFile.getItem(sourcePresetInstanceId).preset();
+    }
+
+    if (sourceSnapshotIndex >= (int32_t)sourcePedalboard.snapshots().size() || !sourcePedalboard.snapshots()[sourceSnapshotIndex])
+    {
+        throw PiPedalException("Source scene does not exist.");
+    }
+
+    bool targetIsCurrent = targetBankInstanceId == bankIndex.selectedBank()
+        && targetPresetInstanceId == currentBank.selectedPreset()
+        && currentPedalboard != nullptr;
+
+    Pedalboard targetPedalboard;
+    bool targetIsOtherBank = targetBankInstanceId != bankIndex.selectedBank();
+    BankFile targetBankFile;
+    std::string targetBankName;
+    if (targetIsCurrent)
+    {
+        targetPedalboard = *currentPedalboard;
+    }
+    else if (!targetIsOtherBank)
+    {
+        targetPedalboard = currentBank.getItem(targetPresetInstanceId).preset();
+    }
+    else
+    {
+        auto indexEntry = bankIndex.getBankIndexEntry(targetBankInstanceId);
+        targetBankName = indexEntry.name();
+        LoadBankFile(targetBankName, &targetBankFile);
+        targetPedalboard = targetBankFile.getItem(targetPresetInstanceId).preset();
+    }
+
+    auto filterActiveItems = [](const std::vector<PedalboardItem *> &items) {
+        std::vector<PedalboardItem *> result;
+        for (auto *item : items)
+        {
+            if (!item->isEmpty())
+            {
+                result.push_back(item);
+            }
+        }
+        return result;
+    };
+    auto sourceItems = filterActiveItems(sourcePedalboard.GetAllPlugins());
+    auto targetItems = filterActiveItems(targetPedalboard.GetAllPlugins());
+    if (sourceItems.size() != targetItems.size())
+    {
+        throw PiPedalException("Presets must have the same plugin chain to copy scenes.");
+    }
+    std::unordered_map<int64_t, int64_t> instanceIdMap;
+    for (size_t i = 0; i < sourceItems.size(); ++i)
+    {
+        if (sourceItems[i]->uri() != targetItems[i]->uri())
+        {
+            throw PiPedalException("Presets must have the same plugin chain to copy scenes.");
+        }
+        instanceIdMap[sourceItems[i]->instanceId()] = targetItems[i]->instanceId();
+    }
+
+    auto snapshot = std::make_shared<Snapshot>(*sourcePedalboard.snapshots()[sourceSnapshotIndex]);
+    snapshot->isModified_ = false;
+    std::vector<SnapshotValue> remappedValues;
+    remappedValues.reserve(snapshot->values_.size());
+    for (auto &value : snapshot->values_)
+    {
+        auto it = instanceIdMap.find(value.instanceId_);
+        if (it != instanceIdMap.end())
+        {
+            value.instanceId_ = it->second;
+            remappedValues.push_back(value);
+        }
+    }
+    snapshot->values_ = std::move(remappedValues);
+
+    auto &snapshots = targetPedalboard.snapshots();
+    if ((int32_t)snapshots.size() <= targetSnapshotIndex)
+    {
+        snapshots.resize(targetSnapshotIndex + 1);
+    }
+    snapshots[targetSnapshotIndex] = snapshot;
+
+    if (targetIsCurrent)
+    {
+        // The current preset is saved explicitly by the user; keep the copied
+        // scene in memory and mark the preset dirty.
+        *currentPedalboard = targetPedalboard;
+    }
+    else if (!targetIsOtherBank)
+    {
+        currentBank.getItem(targetPresetInstanceId).preset(targetPedalboard);
+        SaveCurrentBank();
+    }
+    else
+    {
+        targetBankFile.getItem(targetPresetInstanceId).preset(targetPedalboard);
+        SaveBankFile(targetBankName, targetBankFile);
+    }
 }
 
 std::string Storage::GetGovernorSettings() const
@@ -3416,6 +3600,8 @@ const ChannelSelection& Storage::GetChannelSelection() const
 JSON_MAP_BEGIN(UserSettings)
 JSON_MAP_REFERENCE(UserSettings, governor)
 JSON_MAP_REFERENCE(UserSettings, showStatusMonitor)
+JSON_MAP_REFERENCE(UserSettings, main_output_volume_db)
+JSON_MAP_REFERENCE(UserSettings, aux_output_volume_db)
 JSON_MAP_END()
 
 JSON_MAP_BEGIN(CurrentPreset)

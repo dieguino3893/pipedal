@@ -33,6 +33,8 @@ import ResizeResponsiveComponent from './ResizeResponsiveComponent';
 import { isDarkMode } from './DarkMode';
 
 import SnapshotPropertiesDialog from './SnapshotPropertiesDialog';
+import CopySnapshotDialog from './CopySnapshotDialog';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 
 
 
@@ -55,7 +57,8 @@ export interface SnapshotPanelState {
     selectedSnapshot: number,
     presetChanged: boolean,
     dragFromIndex: number,
-    dragTargetIndex: number
+    dragTargetIndex: number,
+    copySnapshotDialogOpen: boolean
 
 };
 
@@ -79,7 +82,8 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
             editId: 0,
             presetChanged: this.model.presetChanged.get(),
             dragFromIndex: -1,
-            dragTargetIndex: -1
+            dragTargetIndex: -1,
+            copySnapshotDialogOpen: false
 
         };
         this.onPedalboardChanged = this.onPedalboardChanged.bind(this);
@@ -432,11 +436,18 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
                 paddingLeft: 16, paddingRight: 16, paddingTop: 0, paddingBottom: 24,
                 display: "flex", flexFlow: "column nowrap", alignContent: "stretch", justifyContent: "stretch"
             }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flex: "0 0 auto", minHeight: 36 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, flex: "0 0 auto", minHeight: 36, flexWrap: "wrap" }}>
                     <Typography variant="body2" role="status" aria-live="polite" style={{ fontWeight: 600, color: statusColor }}>
                         {this.state.presetChanged ? "Unsaved changes" : "All changes saved"}
                     </Typography>
                     <div style={{ flex: "1 1 auto" }} />
+                    <ButtonEx variant="outlined" color="primary" size="small" startIcon={<ContentCopyIcon />}
+                        tooltip="Copy a scene from another preset into this or another preset"
+                        aria-label="Copy scene between presets"
+                        onClick={() => { this.setState({ copySnapshotDialogOpen: true }); }}
+                        style={{ textTransform: "none", whiteSpace: "nowrap" }}>
+                        Copy scene
+                    </ButtonEx>
                     <ButtonEx variant="contained" color="primary" size="small" startIcon={<SaveIconOutline />}
                         tooltip="Save current sound to selected scene and write it to disk"
                         disabled={!canSaveScene}
@@ -477,6 +488,10 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
                         {this.renderSnapshot(snapshots[5], 5)}
                     </div>
                 </div>
+                <CopySnapshotDialog
+                    open={this.state.copySnapshotDialogOpen}
+                    onClose={() => { this.setState({ copySnapshotDialogOpen: false }); }}
+                />
                 {
                     this.state.snapshotPropertiesDialogOpen && (
                         <SnapshotPropertiesDialog

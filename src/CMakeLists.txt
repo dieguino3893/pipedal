@@ -335,6 +335,7 @@ set (PIPEDAL_SOURCES
     Storage.hpp Storage.cpp
     Banks.hpp Banks.cpp
     AudioHost.hpp AudioHost.cpp
+    GlobalAudioPlayer.hpp GlobalAudioPlayer.cpp
     JackConfiguration.hpp JackConfiguration.cpp
     defer.hpp
     Lv2Effect.cpp Lv2Effect.hpp

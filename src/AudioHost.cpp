@@ -56,6 +56,7 @@ using namespace pipedal;
 #include "PiPedalException.hpp"
 #include "pthread.h"
 #include "sched.h"
+#include <algorithm>
 #include <cmath>
 #include <chrono>
 #include <fstream>
@@ -534,6 +535,10 @@ private:
     std::shared_ptr<Lv2Pedalboard> currentPedalboard;
     std::shared_ptr<Lv2Pedalboard> currentMainInsertPedalboard;
     std::shared_ptr<Lv2Pedalboard> currentAuxInsertPedalboard;
+
+    GlobalAudioPlayer globalAudioPlayer;
+    std::atomic<float> globalMainGain{1.0f};
+    std::atomic<float> globalAuxGain{1.0f};
 
     std::vector<std::shared_ptr<Lv2Pedalboard>> activePedalboards; // pedalboards that have been sent to the audio queue.
     Lv2Pedalboard *realtimeActivePedalboard = nullptr;
@@ -1218,34 +1223,28 @@ private:
 
     PIPEDAL_NON_INLINE void ProcessLv2Pedalboard(size_t nframes)
     {
-        Lv2Pedalboard *pedalboard = nullptr;
+        Lv2Pedalboard *pedalboard = this->realtimeActivePedalboard;
+        std::vector<float *> *pInputBuffers = &(audioDriver->MainInputBuffers());
+        std::vector<float *> *pOutputBuffers = &(audioDriver->MainOutputBuffers());
 
-        std::vector<float *> *pInputBuffers;
-        std::vector<float *> *pOutputBuffers;
-        pedalboard = this->realtimeActivePedalboard;
-        pInputBuffers = &(audioDriver->MainInputBuffers());
-
-        pOutputBuffers = &(audioDriver->MainOutputBuffers());
-
-        if (pedalboard == nullptr || pInputBuffers->size() == 0 || pOutputBuffers->size() == 0)
+        if (pOutputBuffers->size() == 0)
         {
             return;
         }
-        float *inputBuffers[3];
-        float *outputBuffers[3];
-        bool buffersValid = true;
-        inputBuffers[0] = pInputBuffers->at(0);
-        inputBuffers[1] = pInputBuffers->size() >= 2 ? pInputBuffers->at(1) : nullptr;
-        inputBuffers[2] = nullptr;
 
-        outputBuffers[0] = pOutputBuffers->at(0);
-        outputBuffers[1] = pOutputBuffers->size() >= 2 ? pOutputBuffers->at(1) : nullptr;
-        outputBuffers[2] = nullptr;
-
-        if (pedalboard != nullptr)
+        if (pedalboard != nullptr && pInputBuffers->size() > 0)
         {
-            pedalboard->ProcessParameterRequests(pParameterRequests, nframes);
+            float *inputBuffers[3];
+            float *outputBuffers[3];
+            inputBuffers[0] = pInputBuffers->at(0);
+            inputBuffers[1] = pInputBuffers->size() >= 2 ? pInputBuffers->at(1) : nullptr;
+            inputBuffers[2] = nullptr;
 
+            outputBuffers[0] = pOutputBuffers->at(0);
+            outputBuffers[1] = pOutputBuffers->size() >= 2 ? pOutputBuffers->at(1) : nullptr;
+            outputBuffers[2] = nullptr;
+
+            pedalboard->ProcessParameterRequests(pParameterRequests, nframes);
             pedalboard->Run(inputBuffers, outputBuffers, (uint32_t)nframes, &realtimeWriter);
             pedalboard->GatherPatchProperties(pParameterRequests);
             pedalboard->GatherPathPatchProperties(this);
@@ -1257,18 +1256,16 @@ private:
         }
         else
         {
-            // zero output buffers.
-            size_t ix = 0;
-            while (outputBuffers[ix])
+            for (float *outputBuffer : *pOutputBuffers)
             {
-                float *outputBuffer = outputBuffers[ix];
-                for (size_t i = 0; i < nframes; ++i)
+                if (outputBuffer != nullptr)
                 {
-                    outputBuffer[i] = 0;
+                    ZeroBuffer(outputBuffer, nframes);
                 }
-                ++ix;
             }
         }
+        // The global player runs independently of the preset plugin chain.
+        globalAudioPlayer.Process(pOutputBuffers->data(), pOutputBuffers->size(), nframes);
     }
 
     void GetMasterChannels(float **masterInputBuffers, float **masterOutputBuffers)
@@ -1900,6 +1897,10 @@ public:
             audioDriver->Open(jackServerSettings, this->channelSelection);
             audioDriver->SetAlsaSequencer(this->alsaSequencer);
             this->sampleRate = audioDriver->GetSampleRate();
+            globalAudioPlayer.SetSampleRate(this->sampleRate);
+            audioDriver->SetOutputGains(
+                globalMainGain.load(std::memory_order_relaxed),
+                globalAuxGain.load(std::memory_order_relaxed));
 
             this->overrunGracePeriodSamples = (uint64_t)(((uint64_t)this->sampleRate) * OVERRUN_GRACE_PERIOD_S);
             this->vuSamplesPerUpdate = (size_t)(sampleRate * VU_UPDATE_RATE_S);
@@ -2033,6 +2034,37 @@ public:
             hostWriter.SetOutputVolume(value);
         }
     }
+
+    virtual void SetGlobalOutputVolume(float mainVolumeDb, float auxVolumeDb) override
+    {
+        auto dbToGain = [](float db) -> float {
+            db = std::clamp(db, -60.0f, 12.0f);
+            return db <= -60.0f ? 0.0f : std::pow(10.0f, db / 20.0f);
+        };
+        float mainGain = dbToGain(mainVolumeDb);
+        float auxGain = dbToGain(auxVolumeDb);
+        globalMainGain.store(mainGain, std::memory_order_relaxed);
+        globalAuxGain.store(auxGain, std::memory_order_relaxed);
+        std::lock_guard guard(mutex);
+        if (audioDriver)
+        {
+            audioDriver->SetOutputGains(mainGain, auxGain);
+        }
+    }
+
+    virtual GlobalPlayerState GetGlobalAudioPlayerState() override
+    {
+        return globalAudioPlayer.GetState();
+    }
+    virtual void LoadGlobalAudioFile(const std::string &path) override
+    {
+        globalAudioPlayer.LoadFile(path);
+    }
+    virtual void PlayGlobalAudio() override { globalAudioPlayer.Play(); }
+    virtual void PauseGlobalAudio() override { globalAudioPlayer.Pause(); }
+    virtual void StopGlobalAudio() override { globalAudioPlayer.Stop(); }
+    virtual void SeekGlobalAudio(double seconds) override { globalAudioPlayer.Seek(seconds); }
+    virtual void SetGlobalAudioVolume(double db) override { globalAudioPlayer.SetVolumeDb(db); }
 
     std::vector<IndexedSnapshot *> pendingSnapshots;
 

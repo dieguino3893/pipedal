@@ -92,6 +92,8 @@ namespace pipedal {
         virtual float*GetZeroInputBuffer() = 0;
         virtual float*GetDiscardOutputBuffer() = 0;
 
+        virtual void SetOutputGains(float mainGain, float auxGain) { }
+
         virtual void Open(const JackServerSettings & jackServerSettings,const ChannelSelection &channelSelection) = 0;
         virtual void SetAlsaSequencer(AlsaSequencer::ptr alsaSequencer) = 0;
         virtual void Activate() = 0;

@@ -18,6 +18,8 @@
 // CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "pch.h"
+#include <algorithm>
+#include <cctype>
 #include <future>
 #include "ServiceConfiguration.hpp"
 #include "AudioConfig.hpp"
@@ -616,6 +618,186 @@ void PiPedalModel::PreviewOutputVolume(float value)
     audioHost->SetOutputVolume(value);
 }
 
+static float ClampGlobalVolumeDb(float value)
+{
+    return std::clamp(value, -60.0f, 12.0f);
+}
+
+GlobalOutputVolumeState PiPedalModel::GetGlobalOutputVolume()
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    GlobalOutputVolumeState state;
+    state.main_volume_db_ = storage.GetMainOutputVolumeDb();
+    state.aux_volume_db_ = storage.GetAuxOutputVolumeDb();
+    return state;
+}
+
+void PiPedalModel::SetGlobalOutputVolume(int64_t clientId, float mainVolumeDb, float auxVolumeDb)
+{
+    mainVolumeDb = ClampGlobalVolumeDb(mainVolumeDb);
+    auxVolumeDb = ClampGlobalVolumeDb(auxVolumeDb);
+    SubscriberList subscribers;
+    GlobalOutputVolumeState state;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mutex);
+        storage.SetGlobalOutputVolume(mainVolumeDb, auxVolumeDb);
+        if (audioHost)
+        {
+            audioHost->SetGlobalOutputVolume(mainVolumeDb, auxVolumeDb);
+        }
+        state.main_volume_db_ = mainVolumeDb;
+        state.aux_volume_db_ = auxVolumeDb;
+        subscribers = this->subscribers;
+    }
+    Lv2Log::info("Global output volume: main %.1f dB, aux %.1f dB.", mainVolumeDb, auxVolumeDb);
+    for (auto &subscriber : subscribers)
+    {
+        subscriber->OnGlobalOutputVolumeChanged(state);
+    }
+}
+
+void PiPedalModel::PreviewGlobalOutputVolume(float mainVolumeDb, float auxVolumeDb)
+{
+    mainVolumeDb = ClampGlobalVolumeDb(mainVolumeDb);
+    auxVolumeDb = ClampGlobalVolumeDb(auxVolumeDb);
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (audioHost)
+    {
+        audioHost->SetGlobalOutputVolume(mainVolumeDb, auxVolumeDb);
+    }
+}
+
+GlobalPlayerState PiPedalModel::GetGlobalAudioPlayerState()
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (!audioHost)
+    {
+        return GlobalPlayerState();
+    }
+    return audioHost->GetGlobalAudioPlayerState();
+}
+
+std::vector<std::string> PiPedalModel::GetGlobalAudioFiles()
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    std::vector<std::string> result;
+    fs::path root = configuration.GetYoutubeDownloadDirectory();
+    std::error_code ec;
+    if (!fs::is_directory(root, ec))
+    {
+        return result;
+    }
+    static const std::set<std::string> extensions = {
+        ".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".mp4", ".oga", ".ogg", ".opus", ".wav", ".webm", ".wma"
+    };
+    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; it != end; it.increment(ec))
+    {
+        if (ec)
+        {
+            ec.clear();
+            continue;
+        }
+        if (!it->is_regular_file(ec) || ec)
+        {
+            ec.clear();
+            continue;
+        }
+        std::string extension = it->path().extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (!extensions.contains(extension))
+        {
+            continue;
+        }
+        std::string relativePath = fs::relative(it->path(), root, ec).generic_string();
+        if (!ec && !relativePath.empty() && relativePath[0] != '.')
+        {
+            result.push_back(relativePath);
+        }
+        ec.clear();
+        if (result.size() >= 1000)
+        {
+            break;
+        }
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+void PiPedalModel::LoadGlobalAudioFile(const std::string &relativePath)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (!audioHost)
+    {
+        throw PiPedalException("Audio host is not available.");
+    }
+    fs::path root = fs::weakly_canonical(fs::path(configuration.GetYoutubeDownloadDirectory()));
+    fs::path requested(relativePath);
+    if (relativePath.empty() || requested.is_absolute())
+    {
+        throw PiPedalException("Invalid audio file path.");
+    }
+    fs::path fullPath = fs::weakly_canonical(root / requested);
+    fs::path relative = fullPath.lexically_relative(root);
+    if (relative.empty() || relative.string().starts_with(".."))
+    {
+        throw PiPedalException("Invalid audio file path.");
+    }
+    if (!fs::is_regular_file(fullPath))
+    {
+        throw PiPedalException("Audio file not found.");
+    }
+    Lv2Log::info("Global audio player: loading '%s'.", fullPath.string().c_str());
+    audioHost->LoadGlobalAudioFile(fullPath.string());
+}
+
+void PiPedalModel::PlayGlobalAudio()
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (audioHost)
+    {
+        Lv2Log::info("Global audio player: play.");
+        audioHost->PlayGlobalAudio();
+    }
+}
+
+void PiPedalModel::PauseGlobalAudio()
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (audioHost)
+    {
+        Lv2Log::info("Global audio player: pause.");
+        audioHost->PauseGlobalAudio();
+    }
+}
+
+void PiPedalModel::StopGlobalAudio()
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (audioHost)
+    {
+        Lv2Log::info("Global audio player: stop.");
+        audioHost->StopGlobalAudio();
+    }
+}
+
+void PiPedalModel::SeekGlobalAudio(double seconds)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (audioHost)
+    {
+        audioHost->SeekGlobalAudio(seconds);
+    }
+}
+
+void PiPedalModel::SetGlobalAudioVolume(double db)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (audioHost)
+    {
+        audioHost->SetGlobalAudioVolume(db);
+    }
+}
+
 void PiPedalModel::SetControl(int64_t clientId, int64_t pedalItemId, const std::string &symbol, float value)
 {
     SubscriberList subscribers;
@@ -770,6 +952,54 @@ void PiPedalModel::SetSnapshots(std::vector<std::shared_ptr<Snapshot>> &snapshot
                                             // this means that all clients get an up-to-date copy of the snapshots AND the currently selected snapshot if that applies
                                             // (and a fresh copy of the pedalboard settings as well, which is harmless, since they have not changed)
     this->SetPresetChanged(-1, true, false);
+}
+
+std::vector<std::shared_ptr<Snapshot>> PiPedalModel::GetPresetSnapshots(int64_t bankInstanceId, int64_t presetInstanceId)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    return storage.GetPresetSnapshots(bankInstanceId, presetInstanceId, &this->pedalboard);
+}
+
+void PiPedalModel::CopySnapshot(
+    int64_t clientId,
+    int64_t sourceBankInstanceId, int64_t sourcePresetInstanceId, int32_t sourceSnapshotIndex,
+    int64_t targetBankInstanceId, int64_t targetPresetInstanceId, int32_t targetSnapshotIndex)
+{
+    bool targetIsCurrent = false;
+    bool selectedSnapshotReplaced = false;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mutex);
+        targetIsCurrent = targetBankInstanceId == storage.GetBanks().selectedBank()
+            && targetPresetInstanceId == storage.GetCurrentPresetId();
+        storage.CopySnapshot(
+            sourceBankInstanceId, sourcePresetInstanceId, sourceSnapshotIndex,
+            targetBankInstanceId, targetPresetInstanceId, targetSnapshotIndex,
+            &this->pedalboard);
+        if (targetIsCurrent && this->pedalboard.selectedSnapshot() == targetSnapshotIndex)
+        {
+            auto &snapshots = this->pedalboard.snapshots();
+            if (targetSnapshotIndex >= 0 && targetSnapshotIndex < (int32_t)snapshots.size() && snapshots[targetSnapshotIndex])
+            {
+                snapshots[targetSnapshotIndex]->isModified_ = true;
+                selectedSnapshotReplaced = true;
+            }
+        }
+        Lv2Log::info(
+            "Copied scene %d of preset %lld (bank %lld) to preset %lld (bank %lld) scene %d.",
+            sourceSnapshotIndex + 1,
+            (long long)sourcePresetInstanceId, (long long)sourceBankInstanceId,
+            (long long)targetPresetInstanceId, (long long)targetBankInstanceId,
+            targetSnapshotIndex + 1);
+    }
+    if (targetIsCurrent)
+    {
+        FirePedalboardChanged(clientId, false);
+        if (selectedSnapshotReplaced)
+        {
+            FireSnapshotModified(targetSnapshotIndex, true);
+        }
+        SetPresetChanged(clientId, true, false);
+    }
 }
 
 void PiPedalModel::UpdateCurrentPedalboard(int64_t clientId, Pedalboard &pedalboard)
@@ -1671,6 +1901,9 @@ void PiPedalModel::RestartAudio(bool useDummyAudioDriver)
 
         auto channelSelection = this->storage.GetChannelSelection();
 
+        this->audioHost->SetGlobalOutputVolume(
+            this->storage.GetMainOutputVolumeDb(),
+            this->storage.GetAuxOutputVolumeDb());
         this->audioHost->Open(jackServerSettings, channelSelection); 
 
         this->pluginHost.OnConfigurationChanged(jackConfiguration, channelSelection);

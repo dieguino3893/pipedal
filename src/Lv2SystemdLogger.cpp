@@ -20,29 +20,40 @@
 #include "pch.h"
 #include "Lv2SystemdLogger.hpp"
 #include <systemd/sd-journal.h>
+#include <pthread.h>
 
 using namespace pipedal;
+
+static std::string CurrentThreadName()
+{
+    char name[16] = {0};
+    if (pthread_getname_np(pthread_self(), name, sizeof(name)) == 0 && name[0] != '\0')
+    {
+        return std::string(name);
+    }
+    return "ppdl";
+}
 
 class Lv2SystemdLogger: public Lv2Logger {
 public:
     virtual ~Lv2SystemdLogger() { }
     virtual void onError(const char* message) 
     {
-        sd_journal_print(LOG_ERR,"%s",message);
+        sd_journal_print(LOG_ERR,"[%s] %s",CurrentThreadName().c_str(),message);
     }
     virtual void onWarning(const char* message) 
     {
-        sd_journal_print(LOG_WARNING,"%s",message);
+        sd_journal_print(LOG_WARNING,"[%s] %s",CurrentThreadName().c_str(),message);
 
     }
     virtual void onDebug(const char* message) 
     {
-        sd_journal_print(LOG_DEBUG,"%s",message);
+        sd_journal_print(LOG_DEBUG,"[%s] %s",CurrentThreadName().c_str(),message);
 
     }
     virtual void onInfo(const char* message) 
     {
-        sd_journal_print(LOG_INFO,"%s",message);
+        sd_journal_print(LOG_INFO,"[%s] %s",CurrentThreadName().c_str(),message);
     }
     
 };

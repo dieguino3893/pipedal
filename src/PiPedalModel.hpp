@@ -67,6 +67,7 @@ namespace pipedal
         virtual void OnControlChanged(int64_t clientId, int64_t pedalItemId, const std::string &symbol, float value) = 0;
         virtual void OnInputVolumeChanged(float value) = 0;
         virtual void OnOutputVolumeChanged(float value) = 0;
+        virtual void OnGlobalOutputVolumeChanged(const GlobalOutputVolumeState &state) = 0;
         virtual void OnUpdateStatusChanged(const UpdateStatus &updateStatus) = 0;
         virtual void OnLv2StateChanged(int64_t pedalItemId, const Lv2PluginState &newState) = 0;
         virtual void OnVst3ControlChanged(int64_t clientId, int64_t pedalItemId, const std::string &symbol, float value, const std::string &state) = 0;
@@ -398,6 +399,19 @@ namespace pipedal
         void PreviewInputVolume(float value);
         void PreviewOutputVolume(float value);
 
+        GlobalOutputVolumeState GetGlobalOutputVolume();
+        void SetGlobalOutputVolume(int64_t clientId, float mainVolumeDb, float auxVolumeDb);
+        void PreviewGlobalOutputVolume(float mainVolumeDb, float auxVolumeDb);
+
+        GlobalPlayerState GetGlobalAudioPlayerState();
+        std::vector<std::string> GetGlobalAudioFiles();
+        void LoadGlobalAudioFile(const std::string &relativePath);
+        void PlayGlobalAudio();
+        void PauseGlobalAudio();
+        void StopGlobalAudio();
+        void SeekGlobalAudio(double seconds);
+        void SetGlobalAudioVolume(double db);
+
         void SetPedalboard(int64_t clientId, Pedalboard &pedalboard);
         Pedalboard &GetPedalboard();
         std::shared_ptr<Lv2Pedalboard> GetLv2Pedalboard();
@@ -406,6 +420,11 @@ namespace pipedal
 
         void SetSnapshots(std::vector<std::shared_ptr<Snapshot>> &snapshots, int64_t selectedSnapshot);
         void SetSnapshot(int64_t selectedSnapshot);
+        std::vector<std::shared_ptr<Snapshot>> GetPresetSnapshots(int64_t bankInstanceId, int64_t presetInstanceId);
+        void CopySnapshot(
+            int64_t clientId,
+            int64_t sourceBankInstanceId, int64_t sourcePresetInstanceId, int32_t sourceSnapshotIndex,
+            int64_t targetBankInstanceId, int64_t targetPresetInstanceId, int32_t targetSnapshotIndex);
 
         void GetPresets(PresetIndex *pResult);
 

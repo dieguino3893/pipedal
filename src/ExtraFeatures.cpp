@@ -22,6 +22,7 @@
 #include "WebServer.hpp"
 #include "json.hpp"
 #include "ss.hpp"
+#include "Lv2Log.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -221,6 +222,11 @@ ProcessResult RunProcess(const std::vector<std::string>& args, const std::string
         result.exitCode = WEXITSTATUS(status);
     } else if (WIFSIGNALED(status)) {
         result.exitCode = 128 + WTERMSIG(status);
+    }
+    if (result.timedOut) {
+        Lv2Log::warning("ExtraFeatures: process '%s' timed out after %d seconds.", args[0].c_str(), timeoutSeconds);
+    } else if (result.exitCode != 0) {
+        Lv2Log::warning("ExtraFeatures: process '%s' failed (exit code %d).", args[0].c_str(), result.exitCode);
     }
     return result;
 }
@@ -562,6 +568,7 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
     std::string question = Trim(request.question_);
     if (question.empty()) {
         response.error_ = "falta question";
+        Lv2Log::warning("ExtraFeatures: AI chat rejected an empty question.");
         return response;
     }
 
@@ -574,6 +581,7 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
     std::string meta;
     auto start = std::chrono::steady_clock::now();
     if (command.find('/') != std::string::npos && !fs::exists(command)) {
+        Lv2Log::error("ExtraFeatures: AI agent not found at '%s'.", command.c_str());
         answer = "⚠️ El agente no está instalado en esta Pi.";
         meta = "🤖 sin agente";
     } else if (!agentDirectory.empty() && !fs::exists(agentDirectory)) {
@@ -589,12 +597,14 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
             std::ostringstream metaStream;
             metaStream << "🤖 agente · " << std::fixed << std::setprecision(1) << elapsed << "s";
             if (result.timedOut) {
+                Lv2Log::error("ExtraFeatures: AI agent timed out after %.1fs.", elapsed);
                 answer = "⏱ La tarea tardó demasiado y la corté. Probá con un pedido más acotado.";
                 meta = "🤖 agente · timeout";
             } else if (result.exitCode != 0 && Trim(result.output).empty()) {
                 std::string detail = Trim(result.error);
                 if (detail.empty()) detail = "error desconocido";
                 if (detail.size() > 500) detail.resize(500);
+                Lv2Log::error("ExtraFeatures: AI agent failed (exit code %d): %s", result.exitCode, detail.c_str());
                 answer = "⚠️ El agente no pudo completar: " + detail;
                 meta = "🤖 agente · error";
             } else {
@@ -615,6 +625,7 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
                 meta = metaStream.str();
             }
         } catch (const std::exception& error) {
+            Lv2Log::error("ExtraFeatures: unable to run AI agent: %s", error.what());
             answer = SS("⚠️ No pude invocar al agente: " << error.what());
             meta = "🤖 agente · error";
         }
@@ -779,6 +790,7 @@ YtDownloadResponse DownloadYouTube(const std::string& videoId, const fs::path& d
     YtDownloadResponse response;
     response.file_ = destination.string();
     response.name_ = destination.filename().string();
+    Lv2Log::info("ExtraFeatures: downloaded '%s' (%s).", id.c_str(), response.name_.c_str());
     return response;
 }
 
@@ -1075,17 +1087,29 @@ public:
     }
 
     void get_response(const uri& requestUri, HttpRequest&, HttpResponse& response, std::error_code&) override {
+        auto start = std::chrono::steady_clock::now();
         try {
             WriteJson(response, HandleGet(requestUri));
+            double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            if (elapsed >= 1.0) {
+                Lv2Log::info("ExtraFeatures: GET %s completed in %.2fs.", requestUri.str().c_str(), elapsed);
+            }
         } catch (const std::exception& error) {
+            Lv2Log::error("ExtraFeatures: GET %s failed: %s", requestUri.str().c_str(), error.what());
             WriteJson(response, MakeErrorJson(error.what()));
         }
     }
 
     void post_response(const uri& requestUri, HttpRequest& request, HttpResponse& response, std::error_code&) override {
+        auto start = std::chrono::steady_clock::now();
         try {
             WriteJson(response, HandlePost(requestUri, request));
+            double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            if (elapsed >= 1.0) {
+                Lv2Log::info("ExtraFeatures: POST %s completed in %.2fs.", requestUri.str().c_str(), elapsed);
+            }
         } catch (const std::exception& error) {
+            Lv2Log::error("ExtraFeatures: POST %s failed: %s", requestUri.str().c_str(), error.what());
             WriteJson(response, MakeErrorJson(error.what()));
         }
     }

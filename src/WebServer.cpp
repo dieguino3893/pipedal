@@ -1051,6 +1051,7 @@ namespace pipedal
             }
             catch (const std::exception& e)
             {
+                Lv2Log::error("WebServer: invalid request URI '%s': %s", con->get_uri()->str().c_str(), e.what());
                 ServerError(*con, SS("Unexpected error. " << e.what()));
                 return;
             }
@@ -1154,6 +1155,7 @@ namespace pipedal
                     }
                     catch (std::exception& e)
                     {
+                        Lv2Log::error("WebServer: %s %s failed: %s", req.method().c_str(), requestUri.str().c_str(), e.what());
                         ServerError(*con, SS("Unexpected error. " << e.what()));
                         return;
                     }
@@ -1191,8 +1193,9 @@ namespace pipedal
             } else {
                 try {
                     contentLength = std::filesystem::file_size(filename);                
-                } catch (const std::exception&)
+                } catch (const std::exception& e)
                 {
+                        Lv2Log::warning("WebServer: %s not found or unreadable (%s).", requestUri.str().c_str(), e.what());
                         NotFound(*con, requestUri.str());
                         return;
 
@@ -1256,8 +1259,7 @@ namespace pipedal
             }
             catch (const std::exception& e)
             {
-
-                Lv2Log::error("Failed to open session: %s", e.what());
+                Lv2Log::error("WebServer: failed to open session: %s", e.what());
             }
             //m_endpoint.close(hdl,websocketpp::close::status::abnormal_close, "");
         }

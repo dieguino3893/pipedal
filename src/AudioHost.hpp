@@ -33,6 +33,7 @@
 #include "json_variant.hpp"
 #include "RealtimeMidiEventType.hpp"
 #include "ChannelRouterSettings.hpp"
+#include "GlobalAudioPlayer.hpp"
 
 namespace pipedal
 {
@@ -244,6 +245,14 @@ namespace pipedal
         virtual void SetControlValue(uint64_t instanceId, const std::string &symbol, float value) = 0;
         virtual void SetInputVolume(float value) = 0;
         virtual void SetOutputVolume(float value) = 0;
+        virtual void SetGlobalOutputVolume(float mainVolumeDb, float auxVolumeDb) = 0;
+        virtual GlobalPlayerState GetGlobalAudioPlayerState() = 0;
+        virtual void LoadGlobalAudioFile(const std::string &path) = 0;
+        virtual void PlayGlobalAudio() = 0;
+        virtual void PauseGlobalAudio() = 0;
+        virtual void StopGlobalAudio() = 0;
+        virtual void SeekGlobalAudio(double seconds) = 0;
+        virtual void SetGlobalAudioVolume(double db) = 0;
         virtual void SetPluginPreset(uint64_t instanceId, const std::vector<ControlValue> &values) = 0;
         virtual void SetBypass(uint64_t instanceId, bool enabled) = 0;
 

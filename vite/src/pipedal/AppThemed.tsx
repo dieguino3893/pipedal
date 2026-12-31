@@ -76,10 +76,13 @@ import FxAmplifierIcon from './svg/fx_amplifier.svg?react';
 import { PerformanceView } from './PerformanceView';
 import ChatIcon from '@mui/icons-material/Chat';
 import MusicNoteIcon from '@mui/icons-material/MusicNote';
+import HeadphonesIcon from '@mui/icons-material/Headphones';
 import KeyboardIcon from '@mui/icons-material/Keyboard';
 import KeyboardShortcutsDialog from './KeyboardShortcutsDialog';
 import AiChatDialog from './AiChatDialog';
 import YouTubeDialog from './YouTubeDialog';
+import GlobalAudioPlayerDialog from './GlobalAudioPlayerDialog';
+import HeaderVolumeControls from './HeaderVolumeControls';
 
 
 import DialogEx from './DialogEx';
@@ -320,6 +323,7 @@ type AppState = {
     aboutDialogOpen: boolean;
     aiChatDialogOpen: boolean;
     youtubeDialogOpen: boolean;
+    audioPlayerDialogOpen: boolean;
     shortcutsDialogOpen: boolean;
     bankDialogOpen: boolean;
     editBankDialogOpen: boolean;
@@ -387,6 +391,7 @@ export
             aboutDialogOpen: false,
             aiChatDialogOpen: false,
             youtubeDialogOpen: false,
+            audioPlayerDialogOpen: false,
             shortcutsDialogOpen: false,
             bankDialogOpen: false,
             editBankDialogOpen: false,
@@ -897,6 +902,16 @@ export
                                             <PresetSelector />
                                         </div>
                                         <div style={{ flex: "2 2 30px" }} />
+                                        <HeaderVolumeControls />
+                                        <IconButtonEx
+                                            aria-label="performance-view"
+                                            tooltip="Performance View"
+                                            style={{ marginLeft: 4 }}
+                                            onClick={() => { this.setState({ performanceView: true }); }}
+                                            color="inherit"
+                                            size="large">
+                                            <FxAmplifierIcon style={{ opacity: 0.75, width: 24, height: 24 }} />
+                                        </IconButtonEx>
                                         {this.state.canFullScreen &&
                                             <IconButtonEx
                                                 aria-label="maximise/minimise"
@@ -1074,6 +1089,17 @@ export
                                     </ListItemIcon>
                                     <ListItemText primary='Download songs' />
                                 </ListItemButton>
+                                <ListItemButton key='AudioPlayer'
+                                    onClick={(ev: any) => {
+                                        ev.stopPropagation();
+                                        this.hideDrawer(true);
+                                        this.setState({ audioPlayerDialogOpen: true });
+                                    }}>
+                                    <ListItemIcon>
+                                        <HeadphonesIcon color="inherit" className={classes.menuIcon} />
+                                    </ListItemIcon>
+                                    <ListItemText primary='Audio player' />
+                                </ListItemButton>
                             </List>
                             <Divider />
                             <List>
@@ -1138,6 +1164,9 @@ export
                         )}
                         {this.state.youtubeDialogOpen && (
                             <YouTubeDialog open={this.state.youtubeDialogOpen} onClose={() => this.setState({ youtubeDialogOpen: false })} />
+                        )}
+                        {this.state.audioPlayerDialogOpen && (
+                            <GlobalAudioPlayerDialog open={this.state.audioPlayerDialogOpen} onClose={() => this.setState({ audioPlayerDialogOpen: false })} />
                         )}
                         {this.state.shortcutsDialogOpen && (
                             <KeyboardShortcutsDialog open={this.state.shortcutsDialogOpen} onClose={() => this.setState({ shortcutsDialogOpen: false })} />

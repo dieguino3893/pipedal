@@ -1497,6 +1497,7 @@ bool Lv2Effect::GetLv2State(Lv2PluginState *state)
 
 void Lv2Effect::OnLogError(const char *message)
 {
+    Lv2Log::error(message);
     // only errors get transmitted to the client.
     strncpy(this->errorMessage, message, sizeof(errorMessage));
     errorMessage[sizeof(errorMessage) - 1] = '\0';

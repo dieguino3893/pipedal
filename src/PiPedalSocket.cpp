@@ -120,6 +120,48 @@ JSON_MAP_BEGIN(RequestBankPresetsBody)
 JSON_MAP_REFERENCE(RequestBankPresetsBody, bankInstanceId)
 JSON_MAP_END()
 
+class RequestPresetSnapshotsBody
+{
+public:
+    int64_t bankInstanceId_;
+    int64_t presetInstanceId_;
+    DECLARE_JSON_MAP(RequestPresetSnapshotsBody);
+};
+JSON_MAP_BEGIN(RequestPresetSnapshotsBody)
+JSON_MAP_REFERENCE(RequestPresetSnapshotsBody, bankInstanceId)
+JSON_MAP_REFERENCE(RequestPresetSnapshotsBody, presetInstanceId)
+JSON_MAP_END()
+
+class CopySnapshotBody
+{
+public:
+    int64_t sourceBankInstanceId_;
+    int64_t sourcePresetInstanceId_;
+    int32_t sourceSnapshotIndex_;
+    int64_t targetBankInstanceId_;
+    int64_t targetPresetInstanceId_;
+    int32_t targetSnapshotIndex_;
+    DECLARE_JSON_MAP(CopySnapshotBody);
+};
+JSON_MAP_BEGIN(CopySnapshotBody)
+JSON_MAP_REFERENCE(CopySnapshotBody, sourceBankInstanceId)
+JSON_MAP_REFERENCE(CopySnapshotBody, sourcePresetInstanceId)
+JSON_MAP_REFERENCE(CopySnapshotBody, sourceSnapshotIndex)
+JSON_MAP_REFERENCE(CopySnapshotBody, targetBankInstanceId)
+JSON_MAP_REFERENCE(CopySnapshotBody, targetPresetInstanceId)
+JSON_MAP_REFERENCE(CopySnapshotBody, targetSnapshotIndex)
+JSON_MAP_END()
+
+class PresetSnapshotsResult
+{
+public:
+    std::vector<std::shared_ptr<Snapshot>> snapshots_;
+    DECLARE_JSON_MAP(PresetSnapshotsResult);
+};
+JSON_MAP_BEGIN(PresetSnapshotsResult)
+JSON_MAP_REFERENCE(PresetSnapshotsResult, snapshots)
+JSON_MAP_END()
+
 class Tone3000DownloadStartedBody
 {
 public:
@@ -1599,6 +1641,111 @@ public:
     }
     REGISTER_MESSAGE_HANDLER(getShowStatusMonitor)
 
+    void handle_getGlobalOutputVolume(int replyTo, json_reader *pReader)
+    {
+        this->Reply(replyTo, "getGlobalOutputVolume", this->model.GetGlobalOutputVolume());
+    }
+    REGISTER_MESSAGE_HANDLER(getGlobalOutputVolume)
+
+    void handle_setGlobalOutputVolume(int replyTo, json_reader *pReader)
+    {
+        GlobalOutputVolumeState state;
+        pReader->read(&state);
+        this->model.SetGlobalOutputVolume(this->clientId, state.main_volume_db_, state.aux_volume_db_);
+        this->Reply(replyTo, "setGlobalOutputVolume");
+    }
+    REGISTER_MESSAGE_HANDLER(setGlobalOutputVolume)
+
+    void handle_previewGlobalOutputVolume(int replyTo, json_reader *pReader)
+    {
+        GlobalOutputVolumeState state;
+        pReader->read(&state);
+        this->model.PreviewGlobalOutputVolume(state.main_volume_db_, state.aux_volume_db_);
+    }
+    REGISTER_MESSAGE_HANDLER(previewGlobalOutputVolume)
+
+    void handle_getGlobalAudioPlayerState(int replyTo, json_reader *pReader)
+    {
+        this->Reply(replyTo, "getGlobalAudioPlayerState", this->model.GetGlobalAudioPlayerState());
+    }
+    REGISTER_MESSAGE_HANDLER(getGlobalAudioPlayerState)
+
+    void handle_getGlobalAudioFiles(int replyTo, json_reader *pReader)
+    {
+        this->Reply(replyTo, "getGlobalAudioFiles", this->model.GetGlobalAudioFiles());
+    }
+    REGISTER_MESSAGE_HANDLER(getGlobalAudioFiles)
+
+    void handle_loadGlobalAudioFile(int replyTo, json_reader *pReader)
+    {
+        std::string relativePath;
+        pReader->read(&relativePath);
+        this->model.LoadGlobalAudioFile(relativePath);
+        this->Reply(replyTo, "loadGlobalAudioFile");
+    }
+    REGISTER_MESSAGE_HANDLER(loadGlobalAudioFile)
+
+    void handle_globalAudioPlay(int replyTo, json_reader *pReader)
+    {
+        this->model.PlayGlobalAudio();
+        this->Reply(replyTo, "globalAudioPlay");
+    }
+    REGISTER_MESSAGE_HANDLER(globalAudioPlay)
+
+    void handle_globalAudioPause(int replyTo, json_reader *pReader)
+    {
+        this->model.PauseGlobalAudio();
+        this->Reply(replyTo, "globalAudioPause");
+    }
+    REGISTER_MESSAGE_HANDLER(globalAudioPause)
+
+    void handle_globalAudioStop(int replyTo, json_reader *pReader)
+    {
+        this->model.StopGlobalAudio();
+        this->Reply(replyTo, "globalAudioStop");
+    }
+    REGISTER_MESSAGE_HANDLER(globalAudioStop)
+
+    void handle_globalAudioSeek(int replyTo, json_reader *pReader)
+    {
+        double seconds = 0;
+        pReader->read(&seconds);
+        this->model.SeekGlobalAudio(seconds);
+        this->Reply(replyTo, "globalAudioSeek");
+    }
+    REGISTER_MESSAGE_HANDLER(globalAudioSeek)
+
+    void handle_setGlobalAudioVolume(int replyTo, json_reader *pReader)
+    {
+        double db = 0;
+        pReader->read(&db);
+        this->model.SetGlobalAudioVolume(db);
+        this->Reply(replyTo, "setGlobalAudioVolume");
+    }
+    REGISTER_MESSAGE_HANDLER(setGlobalAudioVolume)
+
+    void handle_requestPresetSnapshots(int replyTo, json_reader *pReader)
+    {
+        RequestPresetSnapshotsBody body;
+        pReader->read(&body);
+        PresetSnapshotsResult result;
+        result.snapshots_ = this->model.GetPresetSnapshots(body.bankInstanceId_, body.presetInstanceId_);
+        this->Reply(replyTo, "requestPresetSnapshots", result);
+    }
+    REGISTER_MESSAGE_HANDLER(requestPresetSnapshots)
+
+    void handle_copySnapshot(int replyTo, json_reader *pReader)
+    {
+        CopySnapshotBody body;
+        pReader->read(&body);
+        this->model.CopySnapshot(
+            this->clientId,
+            body.sourceBankInstanceId_, body.sourcePresetInstanceId_, body.sourceSnapshotIndex_,
+            body.targetBankInstanceId_, body.targetPresetInstanceId_, body.targetSnapshotIndex_);
+        this->Reply(replyTo, "copySnapshot");
+    }
+    REGISTER_MESSAGE_HANDLER(copySnapshot)
+
     void handle_version(int replyTo, json_reader *pReader)
     {
         PiPedalVersion version(this->model);
@@ -2189,7 +2336,7 @@ public:
             (this->*(ffHandler->second))(replyTo, pReader);
             return;
         }
-        Lv2Log::error("Unknown message received: %s", message.c_str());
+        Lv2Log::error("Socket: unknown message '%s' from %s.", message.c_str(), getFromAddress().c_str());
         SendError(replyTo, std::string("Unknown message: ") + message);
     }
 
@@ -2255,10 +2402,12 @@ protected:
         }
         catch (const PiPedalException &e)
         {
+            Lv2Log::error("Socket: request '%s' failed from %s: %s", message.c_str(), getFromAddress().c_str(), e.what());
             SendError(replyTo, e.what());
         }
         catch (const std::exception &e)
         {
+            Lv2Log::error("Socket: request '%s' failed from %s: %s", message.c_str(), getFromAddress().c_str(), e.what());
             SendError(replyTo, e.what());
         }
     }
@@ -2484,6 +2633,10 @@ private:
     {
         ControlChangedBody body;
         Send("onOutputVolumeChanged", value);
+    }
+    virtual void OnGlobalOutputVolumeChanged(const GlobalOutputVolumeState &state) override
+    {
+        Send("onGlobalOutputVolumeChanged", state);
     }
 
     class DeferredValue

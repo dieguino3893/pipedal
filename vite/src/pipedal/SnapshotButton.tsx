@@ -160,6 +160,7 @@ export default class SnapshotButton extends ResizeResponsiveComponent<SnapshotBu
                     }}
                     />
                     <div
+                        data-snapshot-tile="true"
                         style={{ flexGrow: 1, flexShrink: 1, display: "flex", flexFlow: "column nowrap", alignItems: "stretch" }}
                         onMouseDown={(ev) => {
                             if (disabled) ev.stopPropagation();

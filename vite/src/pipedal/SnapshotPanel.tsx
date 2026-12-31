@@ -22,6 +22,7 @@
 * SOFTWARE.
 */
 
+import React from 'react';
 import SnapshotButton from './SnapshotButton';
 import { Pedalboard, Snapshot } from './Pedalboard';
 import { PiPedalModel, PiPedalModelFactory } from './PiPedalModel';
@@ -47,7 +48,9 @@ export interface SnapshotPanelState {
     editColor: string,
     editing: boolean,
     editId: number,
-    selectedSnapshot: number
+    selectedSnapshot: number,
+    dragFromIndex: number,
+    dragTargetIndex: number
 
 };
 
@@ -69,10 +72,139 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
             editColor: "",
             editing: false,
             editId: 0,
+            dragFromIndex: -1,
+            dragTargetIndex: -1
 
         };
         this.onPedalboardChanged = this.onPedalboardChanged.bind(this);
         this.onSelectedSnapshotChanged = this.onSelectedSnapshotChanged.bind(this);
+        this.handleSnapshotPointerMove = this.handleSnapshotPointerMove.bind(this);
+        this.handleSnapshotPointerUp = this.handleSnapshotPointerUp.bind(this);
+        this.handleSnapshotPointerCancel = this.handleSnapshotPointerCancel.bind(this);
+    }
+
+    private static readonly DRAG_THRESHOLD = 8;
+    private dragPointerId = -1;
+    private dragStartX = 0;
+    private dragStartY = 0;
+    private dragFromIndex = -1;
+    private dragTargetIndex = -1;
+    private dragging = false;
+    private suppressClick = false;
+    private slotRefs: (HTMLDivElement | null)[] = [null, null, null, null, null, null];
+
+    private getNearestSlotIndex(clientX: number, clientY: number): number {
+        let bestIndex = -1;
+        let bestDistance = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < 6; ++i) {
+            const element = this.slotRefs[i];
+            if (!element) continue;
+            const rect = element.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            const dx = clientX - (rect.left + rect.width / 2);
+            const dy = clientY - (rect.top + rect.height / 2);
+            const distance = dx * dx + dy * dy;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    private removeDragListeners() {
+        window.removeEventListener("pointermove", this.handleSnapshotPointerMove);
+        window.removeEventListener("pointerup", this.handleSnapshotPointerUp);
+        window.removeEventListener("pointercancel", this.handleSnapshotPointerCancel);
+    }
+
+    private resetDrag() {
+        this.removeDragListeners();
+        this.dragPointerId = -1;
+        this.dragFromIndex = -1;
+        this.dragTargetIndex = -1;
+        this.dragging = false;
+        if (this.state.dragFromIndex !== -1 || this.state.dragTargetIndex !== -1) {
+            this.setState({ dragFromIndex: -1, dragTargetIndex: -1 });
+        }
+    }
+
+    private onSnapshotPointerDown(index: number, event: React.PointerEvent<HTMLDivElement>) {
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        if (this.dragPointerId !== -1) return;
+        if (!this.state.snapshots[index]) return;
+        const target = event.target as HTMLElement | null;
+        if (!target || !target.closest('[data-snapshot-tile="true"]')) return;
+        this.dragPointerId = event.pointerId;
+        this.dragStartX = event.clientX;
+        this.dragStartY = event.clientY;
+        this.dragFromIndex = index;
+        this.dragTargetIndex = index;
+        this.dragging = false;
+        window.addEventListener("pointermove", this.handleSnapshotPointerMove, { passive: false });
+        window.addEventListener("pointerup", this.handleSnapshotPointerUp);
+        window.addEventListener("pointercancel", this.handleSnapshotPointerCancel);
+    }
+
+    private handleSnapshotPointerMove(event: PointerEvent) {
+        if (event.pointerId !== this.dragPointerId) return;
+        if (!this.dragging) {
+            const dx = event.clientX - this.dragStartX;
+            const dy = event.clientY - this.dragStartY;
+            if (Math.hypot(dx, dy) < SnapshotPanel.DRAG_THRESHOLD) return;
+            this.dragging = true;
+            this.setState({ dragFromIndex: this.dragFromIndex, dragTargetIndex: this.dragTargetIndex });
+        }
+        event.preventDefault();
+        const targetIndex = this.getNearestSlotIndex(event.clientX, event.clientY);
+        if (targetIndex !== -1 && targetIndex !== this.dragTargetIndex) {
+            this.dragTargetIndex = targetIndex;
+            this.setState({ dragTargetIndex: targetIndex });
+        }
+    }
+
+    private handleSnapshotPointerUp(event: PointerEvent) {
+        if (event.pointerId !== this.dragPointerId) return;
+        const wasDragging = this.dragging;
+        const fromIndex = this.dragFromIndex;
+        const toIndex = this.dragTargetIndex;
+        if (wasDragging) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        this.resetDrag();
+        if (!wasDragging) return;
+        this.suppressClick = true;
+        window.setTimeout(() => { this.suppressClick = false; }, 0);
+        if (fromIndex >= 0 && toIndex >= 0 && fromIndex !== toIndex) {
+            this.moveSnapshot(fromIndex, toIndex);
+        }
+    }
+
+    private handleSnapshotPointerCancel(event: PointerEvent) {
+        if (event.pointerId !== this.dragPointerId) return;
+        this.resetDrag();
+    }
+
+    private onSnapshotClickCapture(event: React.MouseEvent<HTMLDivElement>) {
+        if (this.suppressClick) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.suppressClick = false;
+        }
+    }
+
+    private moveSnapshot(fromIndex: number, toIndex: number) {
+        const snapshots = Snapshot.cloneSnapshots(this.state.snapshots);
+        if (!snapshots[fromIndex]) return;
+        const moved = snapshots[fromIndex];
+        snapshots[fromIndex] = snapshots[toIndex];
+        snapshots[toIndex] = moved;
+        let selectedSnapshot = this.state.selectedSnapshot;
+        if (selectedSnapshot === fromIndex) selectedSnapshot = toIndex;
+        else if (selectedSnapshot === toIndex) selectedSnapshot = fromIndex;
+        this.setState({ snapshots, selectedSnapshot });
+        this.model.setSnapshots(snapshots, selectedSnapshot);
     }
 
     getCurrentSnapshots() {
@@ -115,6 +247,7 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
 
     componentWillUnmount(): void {
         super.componentWillUnmount();
+        this.removeDragListeners();
         this.model.selectedSnapshot.removeOnChangedHandler(this.onSelectedSnapshotChanged);
         this.model.pedalboard.removeOnChangedHandler(this.onPedalboardChanged)
 
@@ -186,17 +319,41 @@ export default class SnapshotPanel extends ResizeResponsiveComponent<SnapshotPan
         this.model.selectSnapshot(index);
     }
     renderSnapshot(snapshot: Snapshot | null, index: number) {
+        const isDragging = this.state.dragFromIndex === index;
+        const isDropTarget = this.state.dragFromIndex !== -1
+            && this.state.dragTargetIndex === index
+            && this.state.dragTargetIndex !== this.state.dragFromIndex;
         return (
-            <SnapshotButton key={"s" + index}
-                snapshot={snapshot}
-                snapshotIndex={index}
-                collapseButtons={this.state.collapseButtons}
-                selected={this.state.selectedSnapshot === index}
-                largeText={this.state.largeText}
-                onEditSnapshot={(index) => { this.onEditSnapshot(index) }}
-                onSaveSnapshot={(index) => { this.onSaveSnapshot(index); }}
-                onSelectSnapshot={(index) => { this.model.selectSnapshot(index); }}
-            />
+            <div key={"s" + index}
+                ref={(element) => { this.slotRefs[index] = element; }}
+                onPointerDown={(event) => { this.onSnapshotPointerDown(index, event); }}
+                onClickCapture={(event) => { this.onSnapshotClickCapture(event); }}
+                style={{
+                    display: "flex",
+                    flexGrow: 1,
+                    flexBasis: 1,
+                    minWidth: 0,
+                    minHeight: 0,
+                    touchAction: snapshot ? "none" : "auto",
+                    cursor: snapshot ? (this.dragging && isDragging ? "grabbing" : "grab") : "default",
+                    opacity: isDragging ? 0.45 : 1,
+                    outline: isDropTarget ? "3px solid #64B5F6" : "none",
+                    outlineOffset: 2,
+                    borderRadius: 16,
+                    transition: "opacity 120ms ease"
+                }}
+            >
+                <SnapshotButton
+                    snapshot={snapshot}
+                    snapshotIndex={index}
+                    collapseButtons={this.state.collapseButtons}
+                    selected={this.state.selectedSnapshot === index}
+                    largeText={this.state.largeText}
+                    onEditSnapshot={(index) => { this.onEditSnapshot(index) }}
+                    onSaveSnapshot={(index) => { this.onSaveSnapshot(index); }}
+                    onSelectSnapshot={(index) => { this.model.selectSnapshot(index); }}
+                />
+            </div>
         );
     }
 

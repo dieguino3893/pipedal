@@ -52,6 +52,12 @@ This fork keeps PiPedal's native C++/React architecture and adds a small set of 
 - Fix: `OnNotifyLv2StateChanged()` now only refreshes `lv2State` through `OnNotifyMaybeLv2StateChanged()` and notifies clients. Explicit edit paths (`setControl`, `SendSetPatchProperty`, etc.) continue to mark the preset dirty at their entry points.
 - Verified: loading/reloading preset 100 repeatedly and waiting for Cab IR state notifications now ends with `presetChanged=False`; an explicit `setControl` edit still switches it to `True`, and `loadPreset` clears it.
 
+## PedalPi-AI response optimizations
+
+- Deterministic fast path in the PiPedal backend answers common read-only questions without invoking the LLM: bank/preset counts and lists, preset detail/search, and pipedald service status. Reported speed is about 0.15-0.25 s instead of 7-10 s. Questions with write intent fall through to the agent.
+- The AI agent now runs against OpenCode's shared background service (no `--standalone` per request) and keeps one OpenCode session per chat (`ses_pedalpi_<chat_id>`), so warm replies avoid server startup and context compaction applies to the conversation. On the Pi a `pedalpi-opencode.service` unit keeps the warm service running.
+- A local MCP stdio server (`pedalpi` in the global OpenCode config) exposes read tools for banks/presets/plugins/audio status plus write tools that use the existing staging + backup + restart helper. The agent prompt requires explicit user confirmation before calling write tools.
+
 ## Validation
 
 - Playwright responsive checks cover 1920×1080, 1280×720, 1024×768, 820×1180, 768×1024, 430×932, 390×844, 360×800 and 844×390 landscape, in dark and light color schemes.

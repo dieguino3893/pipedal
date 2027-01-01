@@ -563,6 +563,181 @@ std::vector<std::string> ExtractAgentText(const std::string& output) {
     return texts;
 }
 
+std::string FoldForMatch(const std::string& value) {
+    std::string out;
+    for (size_t i = 0; i < value.size();) {
+        unsigned char c = static_cast<unsigned char>(value[i]);
+        if (c == 0xC3 && i + 1 < value.size()) {
+            unsigned char d = static_cast<unsigned char>(value[i + 1]);
+            char mapped = 0;
+            switch (d) {
+                case 0xA1: case 0x81: mapped = 'a'; break;
+                case 0xA9: case 0x89: mapped = 'e'; break;
+                case 0xAD: case 0x8D: mapped = 'i'; break;
+                case 0xB3: case 0x93: mapped = 'o'; break;
+                case 0xBA: case 0x9A: case 0xBC: case 0x9C: mapped = 'u'; break;
+                case 0xB1: case 0x91: mapped = 'n'; break;
+                default: break;
+            }
+            if (mapped) { out.push_back(mapped); i += 2; continue; }
+        }
+        if (c < 128) out.push_back(static_cast<char>(std::tolower(c)));
+        else out.push_back(' ');
+        ++i;
+    }
+    std::string collapsed;
+    bool space = false;
+    for (char ch : out) {
+        if (std::isalnum(static_cast<unsigned char>(ch))) { collapsed.push_back(ch); space = false; }
+        else if (!space) { collapsed.push_back(' '); space = true; }
+    }
+    return Trim(collapsed);
+}
+
+std::string FastPathTermAfter(const std::string& folded, const std::string& marker) {
+    std::string padded = " " + folded + " ";
+    size_t pos = padded.find(" " + marker + " ");
+    if (pos == std::string::npos) return "";
+    std::string term = Trim(padded.substr(pos + marker.size() + 2));
+    term = Trim(term);
+    bool changed = true;
+    while (changed && !term.empty()) {
+        changed = false;
+        for (const char* article : {"el ", "la ", "lo ", "los ", "las ", "un ", "una ", "del ", "de ", "al "}) {
+            size_t len = std::strlen(article);
+            if (term.rfind(article, 0) == 0) { term = Trim(term.substr(len)); changed = true; break; }
+        }
+    }
+    return term;
+}
+
+bool FastPathHasAny(const std::string& padded, std::initializer_list<const char*> phrases) {
+    for (const char* phrase : phrases) {
+        if (padded.find(std::string(" ") + phrase + " ") != std::string::npos) return true;
+    }
+    return false;
+}
+
+bool FastPathHasStem(const std::string& padded, std::initializer_list<const char*> stems) {
+    for (const char* stem : stems) {
+        if (padded.find(std::string(" ") + stem) != std::string::npos) return true;
+    }
+    return false;
+}
+
+bool RunFastHelper(const PiPedalConfiguration& config, const fs::path& scriptsDir, const std::string& code,
+    const std::vector<std::string>& extraArgs, std::string& output) {
+    std::string python = fs::exists("/usr/bin/python3") ? "/usr/bin/python3" : "python3";
+    std::vector<std::string> args = {python, "-c", code, scriptsDir.string()};
+    for (const auto& arg : extraArgs) args.push_back(arg);
+    ProcessResult result = RunProcess(args, config.GetAiAgentDirectory(), 15, {{"HOME", config.GetAiAgentHome()}});
+    if (result.timedOut) return false;
+    output = Trim(result.output);
+    return result.exitCode == 0 && !output.empty();
+}
+
+bool TryFastAiChat(const std::string& question, const PiPedalConfiguration& config, std::string& answer) {
+    std::string folded = FoldForMatch(question);
+    if (folded.empty()) return false;
+    std::string padded = " " + folded + " ";
+    if (FastPathHasStem(padded, {"crea", "arm", "borr", "elimin", "agreg", "anad", "cambi", "modific",
+        "aplic", "instal", "descarg", "renombr", "muev", "edit", "bypass", "activa", "desactiva", "guard",
+        "subi", "baja", "pon "})) {
+        return false;
+    }
+    auto scriptsDir = fs::path(config.GetAiAgentDirectory()).parent_path() / "scripts";
+    if (!fs::exists(scriptsDir / "banks.py")) return false;
+
+    bool mentionsPreset = padded.find(" preset ") != std::string::npos;
+    bool mentionsPresets = padded.find(" presets ") != std::string::npos;
+    bool mentionsBank = padded.find(" banco ") != std::string::npos || padded.find(" bancos ") != std::string::npos;
+    if ((mentionsPreset || mentionsPresets || mentionsBank) &&
+        FastPathHasAny(padded, {"cuanto", "cuanta", "cuantos", "cuantas", "total", "tengo", "hay",
+            "lista", "listar", "listame", "cuales", "que bancos", "bancos y presets", "mostra los bancos",
+            "mostrame los bancos", "mostra tus bancos", "mostrame tus bancos"})) {
+        std::string output;
+        if (!RunFastHelper(config, scriptsDir,
+                "import sys; sys.path.insert(0, sys.argv[1]); import banks; print(banks.list_text()[1])", {}, output)) {
+            return false;
+        }
+        struct BankCount { std::string name; int count; };
+        std::vector<BankCount> banks;
+        std::string emptyBanks;
+        for (const auto& line : SplitLines(output)) {
+            std::string text = Trim(line);
+            if (text.rfind("- **", 0) == 0) {
+                size_t start = text.find("**") + 2;
+                size_t end = text.find("**", start);
+                size_t colon = text.find(": ", end);
+                if (end == std::string::npos || colon == std::string::npos) continue;
+                BankCount entry;
+                entry.name = text.substr(start, end - start);
+                entry.count = std::atoi(text.c_str() + colon + 2);
+                banks.push_back(entry);
+            } else if (text.rfind("Bancos vacíos:", 0) == 0) {
+                std::string value = Trim(text.substr(std::strlen("Bancos vacíos:")));
+                if (value != "(ninguno)." && value != "(ninguno)" && !value.empty()) emptyBanks = value;
+            }
+        }
+        if (banks.empty()) return false;
+        int total = 0;
+        for (const auto& entry : banks) total += entry.count;
+        std::sort(banks.begin(), banks.end(), [](const BankCount& a, const BankCount& b) {
+            if (a.count != b.count) return a.count > b.count;
+            return a.name < b.name;
+        });
+        std::ostringstream stream;
+        stream << "Tenés **" << total << " presets** en " << banks.size() << " bancos"
+               << (emptyBanks.empty() ? ", ninguno vacío" : (", vacíos: " + emptyBanks)) << ":\n";
+        for (const auto& entry : banks) stream << "- " << entry.name << ": " << entry.count << "\n";
+        answer = Trim(stream.str());
+        return true;
+    }
+
+    bool wantsDetail = (mentionsPreset) && FastPathHasAny(padded, {"mostra", "mostrame", "leeme", "leer",
+        "detalle", "que tiene", "que hay en", "cadena", "snapshots", "como esta", "como suena", "parametros"});
+    if (wantsDetail) {
+        std::string term = FastPathTermAfter(folded, "preset");
+        if (term.empty()) return false;
+        std::string output;
+        if (RunFastHelper(config, scriptsDir,
+                "import sys; sys.path.insert(0, sys.argv[1]); import banks; ok, txt = banks.read_preset('', sys.argv[2]); print(txt); sys.exit(0 if ok else 3)",
+                {term}, output)) {
+            answer = output;
+            return true;
+        }
+        return false;
+    }
+
+    bool wantsSearch = (mentionsPreset || mentionsPresets) &&
+        FastPathHasAny(padded, {"busca", "buscame", "buscar", "coincid", "parecid", "que presets hay",
+            "lista de presets", "listar presets", "listame los presets"});
+    if (wantsSearch) {
+        std::string term = FastPathTermAfter(folded, mentionsPresets ? "presets" : "preset");
+        std::string output;
+        if (RunFastHelper(config, scriptsDir,
+                "import sys; sys.path.insert(0, sys.argv[1]); import banks; print(banks.search_presets(sys.argv[2])[1])",
+                {term}, output)) {
+            answer = output;
+            return true;
+        }
+        return false;
+    }
+
+    if (FastPathHasAny(padded, {"estado pipedald", "estado del pipedald", "estado del servicio",
+        "pipedald activo", "esta activo pipedald", "servicio pipedald", "servicio activo"})) {
+        std::string systemctl = fs::exists("/usr/bin/systemctl") ? "/usr/bin/systemctl" : "systemctl";
+        ProcessResult result = RunProcess({systemctl, "is-active", "pipedald"}, "", 5,
+            {{"HOME", config.GetAiAgentHome()}});
+        std::string state = Trim(result.output);
+        if (!result.timedOut && !state.empty()) {
+            answer = "Servicio pipedald: **" + state + "**.";
+            return true;
+        }
+    }
+    return false;
+}
+
 AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfiguration& config) {
     AiChatResponse response;
     std::string question = Trim(request.question_);
@@ -576,11 +751,21 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
     const std::string& command = config.GetAiAgentCommand();
     const std::string& agentDirectory = config.GetAiAgentDirectory();
     const fs::path chatsDirectory = config.GetAiChatsDirectory();
+    std::string chatId = SanitizeChatId(request.chat_id_);
+    if (chatId.empty()) chatId = TimeString("%Y%m%d-%H%M%S");
 
     std::string answer;
     std::string meta;
     auto start = std::chrono::steady_clock::now();
-    if (command.find('/') != std::string::npos && !fs::exists(command)) {
+    std::string fastAnswer;
+    if (TryFastAiChat(question, config, fastAnswer)) {
+        double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        std::ostringstream fastMeta;
+        fastMeta << "⚡ rápido · " << std::fixed << std::setprecision(2) << elapsed << "s";
+        answer = fastAnswer;
+        meta = fastMeta.str();
+        Lv2Log::info("ExtraFeatures: AI chat fast path answered in %.2fs.", elapsed);
+    } else if (command.find('/') != std::string::npos && !fs::exists(command)) {
         Lv2Log::error("ExtraFeatures: AI agent not found at '%s'.", command.c_str());
         answer = "⚠️ El agente no está instalado en esta Pi.";
         meta = "🤖 sin agente";
@@ -588,10 +773,11 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
         answer = "⚠️ No pude invocar al agente: no existe el directorio del agente.";
         meta = "🤖 agente · error";
     } else {
-        std::string prompt = BuildAgentPrompt(question, request.history_);
+        std::string prompt = question;
         try {
             ProcessResult result = RunProcess(
-                {command, "run", "--standalone", "--agent", config.GetAiAgentName(), "--auto", "--format", "json", prompt},
+                {command, "run", "--agent", config.GetAiAgentName(), "--auto", "--format", "json",
+                    "--session", "ses_pedalpi_" + chatId, prompt},
                 agentDirectory, 300, {{"HOME", config.GetAiAgentHome()}});
             double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             std::ostringstream metaStream;
@@ -632,8 +818,6 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
     }
 
     try {
-        std::string chatId = SanitizeChatId(request.chat_id_);
-        if (chatId.empty()) chatId = TimeString("%Y%m%d-%H%M%S");
         AiChat chat;
         auto existing = LoadChat(chatsDirectory, chatId);
         if (existing) {

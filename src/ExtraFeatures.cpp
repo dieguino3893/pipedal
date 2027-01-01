@@ -58,6 +58,7 @@ namespace fs = std::filesystem;
 namespace {
 
 std::mutex gAiMutex;
+std::mutex gAiChatsMutex;
 
 struct ProcessResult {
     int exitCode = -1;
@@ -747,7 +748,6 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
         return response;
     }
 
-    std::lock_guard<std::mutex> lock(gAiMutex);
     const std::string& command = config.GetAiAgentCommand();
     const std::string& agentDirectory = config.GetAiAgentDirectory();
     const fs::path chatsDirectory = config.GetAiChatsDirectory();
@@ -765,7 +765,9 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
         answer = fastAnswer;
         meta = fastMeta.str();
         Lv2Log::info("ExtraFeatures: AI chat fast path answered in %.2fs.", elapsed);
-    } else if (command.find('/') != std::string::npos && !fs::exists(command)) {
+    } else {
+        std::lock_guard<std::mutex> lock(gAiMutex);
+        if (command.find('/') != std::string::npos && !fs::exists(command)) {
         Lv2Log::error("ExtraFeatures: AI agent not found at '%s'.", command.c_str());
         answer = "⚠️ El agente no está instalado en esta Pi.";
         meta = "🤖 sin agente";
@@ -815,9 +817,11 @@ AiChatResponse HandleAiChat(const AiChatRequest& request, const PiPedalConfigura
             answer = SS("⚠️ No pude invocar al agente: " << error.what());
             meta = "🤖 agente · error";
         }
+        }
     }
 
     try {
+        std::lock_guard<std::mutex> chatLock(gAiChatsMutex);
         AiChat chat;
         auto existing = LoadChat(chatsDirectory, chatId);
         if (existing) {

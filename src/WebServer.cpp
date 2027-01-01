@@ -406,6 +406,7 @@ inline size_t request_with_file_upload::consume(char const* buf, size_t len, std
                 }
                 if (body_ready())
                 {
+                    m_outputStream.close();
                     m_ready = true;
                 }
                 ec = std::error_code();

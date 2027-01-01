@@ -539,6 +539,7 @@ export interface GlobalPlayerState {
     loaded: boolean;
     playing: boolean;
     loading: boolean;
+    streaming?: boolean;
     position: number;
     duration: number;
     volume_db: number;
@@ -1918,6 +1919,13 @@ export class PiPedalModel //implements PiPedalModel
     }
     loadGlobalAudioFile(relativePath: string): Promise<void> {
         return nullCast(this.webSocket).request<void>("loadGlobalAudioFile", relativePath);
+    }
+    playYouTubeMusic(videoId: string, title: string, duration: number): Promise<void> {
+        return nullCast(this.webSocket).request<void>("playYouTubeMusic", {
+            videoId: videoId,
+            title: title,
+            duration: duration
+        });
     }
     playGlobalAudio(): Promise<void> {
         return nullCast(this.webSocket).request<void>("globalAudioPlay");

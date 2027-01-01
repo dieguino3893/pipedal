@@ -406,6 +406,7 @@ namespace pipedal
         GlobalPlayerState GetGlobalAudioPlayerState();
         std::vector<std::string> GetGlobalAudioFiles();
         void LoadGlobalAudioFile(const std::string &relativePath);
+        void PlayYouTubeMusic(const std::string &videoId, const std::string &title, double durationSeconds);
         void PlayGlobalAudio();
         void PauseGlobalAudio();
         void StopGlobalAudio();

@@ -132,6 +132,20 @@ JSON_MAP_REFERENCE(RequestPresetSnapshotsBody, bankInstanceId)
 JSON_MAP_REFERENCE(RequestPresetSnapshotsBody, presetInstanceId)
 JSON_MAP_END()
 
+class PlayYouTubeMusicBody
+{
+public:
+    std::string videoId_;
+    std::string title_;
+    double duration_ = 0;
+    DECLARE_JSON_MAP(PlayYouTubeMusicBody);
+};
+JSON_MAP_BEGIN(PlayYouTubeMusicBody)
+JSON_MAP_REFERENCE(PlayYouTubeMusicBody, videoId)
+JSON_MAP_REFERENCE(PlayYouTubeMusicBody, title)
+JSON_MAP_REFERENCE(PlayYouTubeMusicBody, duration)
+JSON_MAP_END()
+
 class CopySnapshotBody
 {
 public:
@@ -1684,6 +1698,15 @@ public:
         this->Reply(replyTo, "loadGlobalAudioFile");
     }
     REGISTER_MESSAGE_HANDLER(loadGlobalAudioFile)
+
+    void handle_playYouTubeMusic(int replyTo, json_reader *pReader)
+    {
+        PlayYouTubeMusicBody body;
+        pReader->read(&body);
+        this->model.PlayYouTubeMusic(body.videoId_, body.title_, body.duration_);
+        this->Reply(replyTo, "playYouTubeMusic");
+    }
+    REGISTER_MESSAGE_HANDLER(playYouTubeMusic)
 
     void handle_globalAudioPlay(int replyTo, json_reader *pReader)
     {

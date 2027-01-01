@@ -1019,7 +1019,8 @@ class ExtraFeaturesRequestHandler : public RequestHandler {
         if (count == 5 && requestUri.segment(2) == "ai" && requestUri.segment(3) == "chats") {
             return HandleAiChatRead(config, requestUri.segment(4));
         }
-        if (count == 4 && requestUri.segment(2) == "youtube" && requestUri.segment(3) == "search") {
+        if ((count == 4 && requestUri.segment(2) == "youtube" && requestUri.segment(3) == "search") ||
+            (count == 5 && requestUri.segment(2) == "youtube" && requestUri.segment(3) == "music" && requestUri.segment(4) == "search")) {
             std::string query = requestUri.optionalQuery("q").value_or("");
             YtSearchResponse response;
             response.results_ = SearchYouTube(query);

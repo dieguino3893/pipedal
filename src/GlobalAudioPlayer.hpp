@@ -32,6 +32,7 @@ public:
     bool loaded_ = false;
     bool playing_ = false;
     bool loading_ = false;
+    bool streaming_ = false;
     double position_ = 0;
     double duration_ = 0;
     double volume_db_ = 0;
@@ -55,6 +56,7 @@ public:
 
     void SetSampleRate(uint32_t sampleRate);
     void LoadFile(const std::string &path);
+    void LoadYouTubeMusic(const std::string &videoId, const std::string &title, double durationSeconds);
     void Play();
     void Pause();
     void Stop();
@@ -68,6 +70,7 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    void CancelDecodeThread();
 };
 
 } // namespace pipedal

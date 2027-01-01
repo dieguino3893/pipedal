@@ -49,6 +49,7 @@ JSON_MAP_REFERENCE(GlobalPlayerState, file)
 JSON_MAP_REFERENCE(GlobalPlayerState, loaded)
 JSON_MAP_REFERENCE(GlobalPlayerState, playing)
 JSON_MAP_REFERENCE(GlobalPlayerState, loading)
+JSON_MAP_REFERENCE(GlobalPlayerState, streaming)
 JSON_MAP_REFERENCE(GlobalPlayerState, position)
 JSON_MAP_REFERENCE(GlobalPlayerState, duration)
 JSON_MAP_REFERENCE(GlobalPlayerState, volume_db)
@@ -66,7 +67,10 @@ constexpr int64_t MAX_DECODE_FRAMES_SECONDS = 20 * 60;
 
 struct PcmBuffer {
     std::vector<int16_t> samples;
-    int64_t frames = 0;
+    int64_t frames = 0; // total frames for a fully decoded file, or capacity for a stream
+    std::atomic<int64_t> decodedFrames{0};
+    std::atomic<bool> ended{false};
+    bool streaming = false;
 };
 
 std::string TrimText(const std::string &text)
@@ -249,6 +253,8 @@ std::unique_ptr<PcmBuffer> DecodeFile(const std::string &path, uint32_t sampleRa
     auto result = std::make_unique<PcmBuffer>();
     result->samples = std::move(samples);
     result->frames = static_cast<int64_t>(result->samples.size() / 2);
+    result->decodedFrames.store(result->frames, std::memory_order_release);
+    result->ended.store(true, std::memory_order_release);
     return result;
 }
 
@@ -257,6 +263,34 @@ inline float ClampSample(float value)
     if (value > 1.0f) return 1.0f;
     if (value < -1.0f) return -1.0f;
     return value;
+}
+
+void MixPcmFrames(const int16_t *samples, size_t count, float gain, float **outputs, size_t outputCount)
+{
+    float *out0 = outputs[0];
+    float *out1 = outputCount > 1 ? outputs[1] : nullptr;
+    const float scale = 1.0f / 32768.0f;
+    if (out1 != nullptr) {
+        for (size_t i = 0; i < count; ++i) {
+            float left = static_cast<float>(samples[2 * i]) * scale * gain;
+            float right = static_cast<float>(samples[2 * i + 1]) * scale * gain;
+            out0[i] = ClampSample(out0[i] + left);
+            out1[i] = ClampSample(out1[i] + right);
+        }
+    } else {
+        for (size_t i = 0; i < count; ++i) {
+            float left = static_cast<float>(samples[2 * i]) * scale * gain;
+            float right = static_cast<float>(samples[2 * i + 1]) * scale * gain;
+            out0[i] = ClampSample(out0[i] + (left + right) * 0.5f);
+        }
+    }
+}
+
+std::string FirstLine(const std::string &text)
+{
+    std::string trimmed = TrimText(text);
+    size_t pos = trimmed.find_first_of("\r\n");
+    return pos == std::string::npos ? trimmed : trimmed.substr(0, pos);
 }
 
 } // namespace
@@ -275,6 +309,8 @@ struct GlobalAudioPlayer::Impl {
     std::atomic<int64_t> seekRequest{-1};
     std::atomic<float> gainLinear{1.0f};
     std::atomic<bool> loading{false};
+    std::atomic<bool> streaming{false};
+    std::atomic<bool> decodeCancel{false};
     bool loaded = false;
     std::string filePath;
     std::string error;
@@ -304,7 +340,21 @@ struct GlobalAudioPlayer::Impl {
         }
         activeBufferOwner.reset();
     }
+
 };
+
+void GlobalAudioPlayer::CancelDecodeThread()
+{
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->decodeCancel.store(true, std::memory_order_release);
+        impl_->playing.store(false, std::memory_order_release);
+    }
+    if (impl_->loadThread.joinable()) {
+        impl_->loadThread.join();
+    }
+    impl_->decodeCancel.store(false, std::memory_order_release);
+}
 
 GlobalAudioPlayer::GlobalAudioPlayer()
     : impl_(std::make_unique<Impl>())
@@ -316,7 +366,8 @@ GlobalAudioPlayer::~GlobalAudioPlayer()
     {
         std::lock_guard lock(impl_->mutex);
         impl_->shuttingDown.store(true, std::memory_order_release);
-        impl_->playing.store(false);
+        impl_->decodeCancel.store(true, std::memory_order_release);
+        impl_->playing.store(false, std::memory_order_release);
     }
     if (impl_->loadThread.joinable()) {
         impl_->loadThread.join();
@@ -335,19 +386,9 @@ void GlobalAudioPlayer::SetSampleRate(uint32_t sampleRate)
 void GlobalAudioPlayer::LoadFile(const std::string &path)
 {
     std::lock_guard loadLock(impl_->loadApiMutex);
+    CancelDecodeThread();
     {
         std::lock_guard lock(impl_->mutex);
-        if (impl_->loading.load()) {
-            Lv2Log::warning("GlobalAudioPlayer: load ignored (%s) while already loading.", path.c_str());
-            return;
-        }
-    }
-    if (impl_->loadThread.joinable()) {
-        impl_->loadThread.join();
-    }
-    {
-        std::lock_guard lock(impl_->mutex);
-        if (impl_->loading.load()) return;
         impl_->CleanupRetiredLocked();
         impl_->RetireActiveLocked();
         impl_->playing.store(false, std::memory_order_release);
@@ -358,15 +399,18 @@ void GlobalAudioPlayer::LoadFile(const std::string &path)
         impl_->error.clear();
         impl_->filePath = path;
         impl_->loading.store(true, std::memory_order_release);
+        impl_->streaming.store(false, std::memory_order_release);
     }
     uint32_t rate = impl_->sampleRate.load(std::memory_order_acquire);
     Lv2Log::info("GlobalAudioPlayer: loading '%s' (%u Hz).", path.c_str(), rate);
     impl_->loadThread = std::thread([this, path, rate]() {
         std::string errorMessage;
-        std::unique_ptr<PcmBuffer> buffer = DecodeFile(path, rate, &impl_->shuttingDown, errorMessage);
+        std::unique_ptr<PcmBuffer> buffer = DecodeFile(path, rate, &impl_->decodeCancel, errorMessage);
+        if (impl_->decodeCancel.load(std::memory_order_acquire) || impl_->shuttingDown.load(std::memory_order_acquire)) {
+            return;
+        }
         std::lock_guard lock(impl_->mutex);
-        if (impl_->shuttingDown.load(std::memory_order_acquire)) {
-            impl_->loading.store(false, std::memory_order_release);
+        if (impl_->decodeCancel.load(std::memory_order_acquire) || impl_->shuttingDown.load(std::memory_order_acquire)) {
             return;
         }
         if (!buffer) {
@@ -389,6 +433,325 @@ void GlobalAudioPlayer::LoadFile(const std::string &path)
         impl_->loading.store(false, std::memory_order_release);
         double duration = static_cast<double>(impl_->activeBufferOwner->frames) / static_cast<double>(rate);
         Lv2Log::info("GlobalAudioPlayer: ready '%s' (%.1fs).", path.c_str(), duration);
+    });
+}
+
+void GlobalAudioPlayer::LoadYouTubeMusic(const std::string &videoId, const std::string &title, double durationSeconds)
+{
+    if (videoId.size() != 11 ||
+        !std::all_of(videoId.begin(), videoId.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; })) {
+        std::lock_guard lock(impl_->mutex);
+        impl_->error = "Invalid YouTube Music video id.";
+        impl_->loading.store(false, std::memory_order_release);
+        impl_->loaded = false;
+        impl_->playing.store(false, std::memory_order_release);
+        Lv2Log::error("GlobalAudioPlayer: invalid YouTube Music video id.");
+        return;
+    }
+    std::lock_guard loadLock(impl_->loadApiMutex);
+    CancelDecodeThread();
+
+    uint32_t rate = impl_->sampleRate.load(std::memory_order_acquire);
+    if (rate == 0) rate = 48000;
+    int64_t expectedFrames = durationSeconds > 0 ? static_cast<int64_t>(std::llround(durationSeconds * rate)) : 0;
+    int64_t capacityFrames = expectedFrames + static_cast<int64_t>(rate) * 15;
+    capacityFrames = std::max(capacityFrames, static_cast<int64_t>(rate) * 60);
+    capacityFrames = std::min(capacityFrames, static_cast<int64_t>(rate) * MAX_DECODE_FRAMES_SECONDS);
+
+    auto buffer = std::make_unique<PcmBuffer>();
+    buffer->frames = capacityFrames;
+    buffer->samples.resize(static_cast<size_t>(capacityFrames) * 2);
+    buffer->streaming = true;
+    PcmBuffer *bufferPtr = buffer.get();
+
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->CleanupRetiredLocked();
+        impl_->RetireActiveLocked();
+        impl_->playing.store(false, std::memory_order_release);
+        impl_->seekRequest.store(-1, std::memory_order_release);
+        impl_->positionFrames.store(0, std::memory_order_release);
+        impl_->durationFrames.store(expectedFrames, std::memory_order_release);
+        impl_->loaded = false;
+        impl_->error.clear();
+        impl_->filePath = title;
+        impl_->loading.store(true, std::memory_order_release);
+        impl_->streaming.store(true, std::memory_order_release);
+        impl_->activeBufferOwner = std::move(buffer);
+        impl_->activeBuffer.store(bufferPtr, std::memory_order_release);
+    }
+    Lv2Log::info("GlobalAudioPlayer: streaming YouTube Music '%s' (%.1fs).", title.c_str(), durationSeconds);
+
+    impl_->loadThread = std::thread([this, videoId, rate, bufferPtr, title]() {
+        std::string streamError;
+        std::string ffmpeg = fs::exists("/usr/bin/ffmpeg") ? "/usr/bin/ffmpeg" : "ffmpeg";
+        std::string ytDlp = fs::exists("/usr/bin/yt-dlp") ? "/usr/bin/yt-dlp" : "yt-dlp";
+        std::string pageUrl = "https://music.youtube.com/watch?v=" + videoId;
+        int ytOut[2] = {-1, -1};
+        int ytErr[2] = {-1, -1};
+        int ffOut[2] = {-1, -1};
+        int ffErr[2] = {-1, -1};
+        pid_t ytPid = -1;
+        pid_t ffPid = -1;
+        auto fail = [&](const std::string &message) {
+            streamError = message;
+        };
+        if (pipe(ytOut) != 0 || pipe(ytErr) != 0 || pipe(ffOut) != 0 || pipe(ffErr) != 0) {
+            for (int *fd : {&ytOut[0], &ytOut[1], &ytErr[0], &ytErr[1], &ffOut[0], &ffOut[1], &ffErr[0], &ffErr[1]}) {
+                if (*fd != -1) { close(*fd); *fd = -1; }
+            }
+            fail("Unable to create decoder pipes.");
+        }
+        if (streamError.empty()) {
+            ytPid = fork();
+            if (ytPid < 0) {
+                fail("Unable to start yt-dlp process.");
+            } else if (ytPid == 0) {
+                close(ytOut[0]);
+                close(ytErr[0]);
+                close(ffOut[0]); close(ffOut[1]);
+                close(ffErr[0]); close(ffErr[1]);
+                dup2(ytOut[1], STDOUT_FILENO);
+                dup2(ytErr[1], STDERR_FILENO);
+                close(ytOut[1]);
+                close(ytErr[1]);
+                int devNull = open("/dev/null", O_RDONLY);
+                if (devNull >= 0) { dup2(devNull, STDIN_FILENO); if (devNull > 2) close(devNull); }
+                std::vector<std::string> arguments = {
+                    ytDlp, "--quiet", "--no-warnings", "--no-playlist",
+                    "-f", "bestaudio[ext=webm]/bestaudio", "-o", "-", pageUrl
+                };
+                std::vector<char *> argv;
+                argv.reserve(arguments.size() + 1);
+                for (auto &argument : arguments) argv.push_back(const_cast<char *>(argument.c_str()));
+                argv.push_back(nullptr);
+                execvp(argv[0], argv.data());
+                dprintf(STDERR_FILENO, "Unable to execute %s", ytDlp.c_str());
+                _exit(127);
+            }
+        }
+        if (streamError.empty()) {
+            ffPid = fork();
+            if (ffPid < 0) {
+                kill(ytPid, SIGKILL);
+                waitpid(ytPid, nullptr, 0);
+                fail("Unable to start decoder process.");
+            } else if (ffPid == 0) {
+                close(ytOut[1]);
+                close(ytErr[0]); close(ytErr[1]);
+                close(ffOut[0]);
+                close(ffErr[0]);
+                dup2(ytOut[0], STDIN_FILENO);
+                dup2(ffOut[1], STDOUT_FILENO);
+                dup2(ffErr[1], STDERR_FILENO);
+                close(ytOut[0]);
+                close(ffOut[1]);
+                close(ffErr[1]);
+                std::vector<std::string> arguments = {
+                    ffmpeg, "-v", "error", "-nostdin", "-i", "pipe:0",
+                    "-f", "s16le", "-ac", "2", "-ar", std::to_string(rate), "-"
+                };
+                std::vector<char *> argv;
+                argv.reserve(arguments.size() + 1);
+                for (auto &argument : arguments) argv.push_back(const_cast<char *>(argument.c_str()));
+                argv.push_back(nullptr);
+                execvp(argv[0], argv.data());
+                dprintf(STDERR_FILENO, "Unable to execute %s", ffmpeg.c_str());
+                _exit(127);
+            }
+        }
+        if (!streamError.empty()) {
+            for (int *fd : {&ytOut[0], &ytOut[1], &ytErr[0], &ytErr[1], &ffOut[0], &ffOut[1], &ffErr[0], &ffErr[1]}) {
+                if (*fd != -1) { close(*fd); *fd = -1; }
+            }
+            std::lock_guard lock(impl_->mutex);
+            if (!impl_->decodeCancel.load(std::memory_order_acquire) && !impl_->shuttingDown.load(std::memory_order_acquire)) {
+                bufferPtr->ended.store(true, std::memory_order_release);
+                impl_->loading.store(false, std::memory_order_release);
+                impl_->loaded = false;
+                impl_->playing.store(false, std::memory_order_release);
+                impl_->error = streamError;
+                Lv2Log::error("GlobalAudioPlayer: stream '%s' failed: %s", title.c_str(), streamError.c_str());
+            }
+            return;
+        }
+
+        close(ytOut[0]); close(ytOut[1]);
+        close(ytErr[1]);
+        close(ffOut[1]);
+        close(ffErr[1]);
+        fcntl(ytErr[0], F_SETFL, fcntl(ytErr[0], F_GETFL, 0) | O_NONBLOCK);
+        fcntl(ffOut[0], F_SETFL, fcntl(ffOut[0], F_GETFL, 0) | O_NONBLOCK);
+        fcntl(ffErr[0], F_SETFL, fcntl(ffErr[0], F_GETFL, 0) | O_NONBLOCK);
+
+        std::vector<uint8_t> byteCarry;
+        std::vector<int16_t> pendingSamples;
+        size_t pendingOffset = 0;
+        std::string ffErrorText;
+        std::string ytErrorText;
+        bool outOpen = true;
+        bool ffErrOpen = true;
+        bool ytErrOpen = true;
+        bool ffExited = false;
+        bool ytExited = false;
+        bool aborted = false;
+        bool started = false;
+        int ffStatus = 0;
+        int ytStatus = 0;
+        int64_t writeFrames = 0;
+        const int64_t maxFrames = bufferPtr->frames;
+        const int64_t startThreshold = std::max<int64_t>(2048, rate / 5);
+        auto lastData = std::chrono::steady_clock::now();
+        uint8_t readBuf[16384];
+
+        auto drainFd = [&](int fd, bool &open, std::string &target, bool audio) {
+            while (open) {
+                ssize_t count = read(fd, readBuf, sizeof(readBuf));
+                if (count > 0) {
+                    if (audio) {
+                        lastData = std::chrono::steady_clock::now();
+                        AppendPcmBytes(pendingSamples, byteCarry, readBuf, static_cast<size_t>(count));
+                        size_t availableSamples = pendingSamples.size() - pendingOffset;
+                        size_t framesAvailable = availableSamples / 2;
+                        if (framesAvailable > 0) {
+                            int64_t room = maxFrames - writeFrames;
+                            if (room <= 0) {
+                                aborted = true;
+                                fail("Stream is longer than the supported maximum duration.");
+                                break;
+                            }
+                            size_t take = static_cast<size_t>(std::min<int64_t>(static_cast<int64_t>(framesAvailable), room));
+                            std::memcpy(bufferPtr->samples.data() + writeFrames * 2, pendingSamples.data() + pendingOffset, take * 2 * sizeof(int16_t));
+                            writeFrames += static_cast<int64_t>(take);
+                            pendingOffset += take * 2;
+                            bufferPtr->decodedFrames.store(writeFrames, std::memory_order_release);
+                            if (pendingOffset >= 8192) {
+                                pendingSamples.erase(pendingSamples.begin(), pendingSamples.begin() + static_cast<std::ptrdiff_t>(pendingOffset));
+                                pendingOffset = 0;
+                            }
+                            if (!started && writeFrames >= startThreshold) {
+                                started = true;
+                                std::lock_guard lock(impl_->mutex);
+                                if (!impl_->decodeCancel.load(std::memory_order_acquire) && !impl_->shuttingDown.load(std::memory_order_acquire)) {
+                                    impl_->loading.store(false, std::memory_order_release);
+                                    impl_->loaded = true;
+                                    impl_->error.clear();
+                                    impl_->playing.store(true, std::memory_order_release);
+                                }
+                            }
+                            if (static_cast<int64_t>(take) < static_cast<int64_t>(framesAvailable)) {
+                                aborted = true;
+                                fail("Stream is longer than the supported maximum duration.");
+                                break;
+                            }
+                        }
+                    } else if (target.size() < 8192) {
+                        target.append(reinterpret_cast<char *>(readBuf), static_cast<size_t>(count));
+                    }
+                } else if (count == 0) {
+                    open = false;
+                } else if (errno == EINTR) {
+                    continue;
+                } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    break;
+                } else {
+                    open = false;
+                }
+            }
+        };
+
+        while (outOpen || ffErrOpen || ytErrOpen || !ffExited || !ytExited) {
+            if (impl_->decodeCancel.load(std::memory_order_acquire) || impl_->shuttingDown.load(std::memory_order_acquire)) {
+                aborted = true;
+                break;
+            }
+            if (!ffExited && std::chrono::steady_clock::now() - lastData > std::chrono::seconds(45)) {
+                aborted = true;
+                fail("Stream timed out.");
+                break;
+            }
+            struct pollfd fds[3];
+            fds[0].fd = outOpen ? ffOut[0] : -1;
+            fds[0].events = POLLIN; fds[0].revents = 0;
+            fds[1].fd = ffErrOpen ? ffErr[0] : -1;
+            fds[1].events = POLLIN; fds[1].revents = 0;
+            fds[2].fd = ytErrOpen ? ytErr[0] : -1;
+            fds[2].events = POLLIN; fds[2].revents = 0;
+            int pollResult = poll(fds, 3, 200);
+            if (pollResult < 0 && errno != EINTR) {
+                aborted = true;
+                fail(SS("Stream polling failed: " << strerror(errno)));
+                break;
+            }
+            if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+                drainFd(ffOut[0], outOpen, ffErrorText, true);
+            }
+            if (aborted) break;
+            if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+                drainFd(ffErr[0], ffErrOpen, ffErrorText, false);
+            }
+            if (fds[2].revents & (POLLIN | POLLHUP | POLLERR)) {
+                drainFd(ytErr[0], ytErrOpen, ytErrorText, false);
+            }
+            if (!ffExited) {
+                pid_t waited = waitpid(ffPid, &ffStatus, WNOHANG);
+                if (waited == ffPid || (waited < 0 && errno != EINTR)) ffExited = true;
+            }
+            if (!ytExited) {
+                pid_t waited = waitpid(ytPid, &ytStatus, WNOHANG);
+                if (waited == ytPid || (waited < 0 && errno != EINTR)) ytExited = true;
+            }
+        }
+        close(ffOut[0]);
+        close(ffErr[0]);
+        close(ytErr[0]);
+        if (aborted) {
+            kill(ytPid, SIGKILL);
+            kill(ffPid, SIGKILL);
+        }
+        if (!ffExited) { waitpid(ffPid, &ffStatus, 0); ffExited = true; }
+        if (!ytExited) { waitpid(ytPid, &ytStatus, 0); ytExited = true; }
+        if (impl_->decodeCancel.load(std::memory_order_acquire) || impl_->shuttingDown.load(std::memory_order_acquire)) {
+            return;
+        }
+        int ffExitCode = WIFEXITED(ffStatus) ? WEXITSTATUS(ffStatus) : (WIFSIGNALED(ffStatus) ? 128 + WTERMSIG(ffStatus) : -1);
+        int ytExitCode = WIFEXITED(ytStatus) ? WEXITSTATUS(ytStatus) : (WIFSIGNALED(ytStatus) ? 128 + WTERMSIG(ytStatus) : -1);
+        std::string detail = TrimText(ffErrorText);
+        if (detail.empty()) detail = TrimText(ytErrorText);
+        if (detail.size() > 800) detail.resize(800);
+        if (streamError.empty() && (ffExitCode != 0 || ytExitCode != 0)) {
+            streamError = detail.empty() ? SS("stream failed (decoder " << ffExitCode << ", yt-dlp " << ytExitCode << ")") : detail;
+        }
+
+        std::lock_guard lock(impl_->mutex);
+        if (impl_->decodeCancel.load(std::memory_order_acquire) || impl_->shuttingDown.load(std::memory_order_acquire)) {
+            return;
+        }
+        bufferPtr->ended.store(true, std::memory_order_release);
+        if (writeFrames > 0) {
+            if (!started) {
+                impl_->loading.store(false, std::memory_order_release);
+                impl_->loaded = true;
+                impl_->error.clear();
+                impl_->playing.store(true, std::memory_order_release);
+            }
+            if (impl_->durationFrames.load(std::memory_order_acquire) == 0) {
+                impl_->durationFrames.store(writeFrames, std::memory_order_release);
+            }
+            if (!streamError.empty()) {
+                impl_->error = streamError;
+                Lv2Log::warning("GlobalAudioPlayer: stream '%s' ended with error: %s", title.c_str(), streamError.c_str());
+            } else {
+                impl_->error.clear();
+                Lv2Log::info("GlobalAudioPlayer: stream complete '%s' (%.1fs).", title.c_str(), static_cast<double>(writeFrames) / rate);
+            }
+        } else {
+            impl_->loading.store(false, std::memory_order_release);
+            impl_->loaded = false;
+            impl_->playing.store(false, std::memory_order_release);
+            impl_->error = streamError.empty() ? "Stream failed." : streamError;
+            Lv2Log::error("GlobalAudioPlayer: stream '%s' failed: %s", title.c_str(), impl_->error.c_str());
+        }
     });
 }
 
@@ -423,10 +786,12 @@ void GlobalAudioPlayer::Stop()
 void GlobalAudioPlayer::Seek(double seconds)
 {
     std::lock_guard lock(impl_->mutex);
-    if (!impl_->loaded || impl_->activeBuffer.load(std::memory_order_acquire) == nullptr) return;
+    const PcmBuffer *buffer = impl_->activeBuffer.load(std::memory_order_acquire);
+    if (!impl_->loaded || buffer == nullptr) return;
     uint32_t rate = impl_->sampleRate.load(std::memory_order_acquire);
     if (rate == 0) rate = 48000;
     int64_t duration = impl_->durationFrames.load(std::memory_order_acquire);
+    if (duration <= 0) duration = buffer->frames;
     int64_t frame = static_cast<int64_t>(std::llround(std::max(0.0, seconds) * rate));
     frame = std::clamp<int64_t>(frame, 0, duration);
     impl_->positionFrames.store(frame, std::memory_order_release);
@@ -450,6 +815,7 @@ GlobalPlayerState GlobalAudioPlayer::GetState()
     state.loaded_ = impl_->loaded;
     state.playing_ = impl_->playing.load(std::memory_order_acquire);
     state.loading_ = impl_->loading.load(std::memory_order_acquire);
+    state.streaming_ = impl_->streaming.load(std::memory_order_acquire);
     state.volume_db_ = impl_->volumeDb;
     state.error_ = impl_->error;
     uint32_t rate = impl_->sampleRate.load(std::memory_order_acquire);
@@ -476,31 +842,39 @@ void GlobalAudioPlayer::Process(float **outputs, size_t outputCount, size_t nfra
         impl_->positionFrames.store(impl_->audioFrame, std::memory_order_release);
         return;
     }
+    float gain = impl_->gainLinear.load(std::memory_order_acquire);
+    if (buffer->streaming) {
+        int64_t available = buffer->decodedFrames.load(std::memory_order_acquire);
+        if (available > buffer->frames) available = buffer->frames;
+        if (impl_->audioFrame >= available) {
+            if (buffer->ended.load(std::memory_order_acquire)) {
+                impl_->audioFrame = available;
+                impl_->playing.store(false, std::memory_order_release);
+                impl_->positionFrames.store(available, std::memory_order_release);
+                if (impl_->durationFrames.load(std::memory_order_acquire) == 0) {
+                    impl_->durationFrames.store(available, std::memory_order_release);
+                }
+            } else {
+                impl_->positionFrames.store(impl_->audioFrame, std::memory_order_release);
+            }
+            return;
+        }
+        size_t count = static_cast<size_t>(std::min<int64_t>(static_cast<int64_t>(nframes), available - impl_->audioFrame));
+        MixPcmFrames(buffer->samples.data() + impl_->audioFrame * 2, count, gain, outputs, outputCount);
+        impl_->audioFrame += static_cast<int64_t>(count);
+        impl_->positionFrames.store(impl_->audioFrame, std::memory_order_release);
+        if (impl_->audioFrame >= available && buffer->ended.load(std::memory_order_acquire)) {
+            impl_->playing.store(false, std::memory_order_release);
+        }
+        return;
+    }
     if (impl_->audioFrame >= buffer->frames) {
         impl_->playing.store(false, std::memory_order_release);
         impl_->positionFrames.store(buffer->frames, std::memory_order_release);
         return;
     }
     size_t count = static_cast<size_t>(std::min<int64_t>(static_cast<int64_t>(nframes), buffer->frames - impl_->audioFrame));
-    float gain = impl_->gainLinear.load(std::memory_order_acquire);
-    const int16_t *samples = buffer->samples.data() + impl_->audioFrame * 2;
-    float *out0 = outputs[0];
-    float *out1 = outputCount > 1 ? outputs[1] : nullptr;
-    const float scale = 1.0f / 32768.0f;
-    if (out1 != nullptr) {
-        for (size_t i = 0; i < count; ++i) {
-            float left = static_cast<float>(samples[2 * i]) * scale * gain;
-            float right = static_cast<float>(samples[2 * i + 1]) * scale * gain;
-            out0[i] = ClampSample(out0[i] + left);
-            out1[i] = ClampSample(out1[i] + right);
-        }
-    } else {
-        for (size_t i = 0; i < count; ++i) {
-            float left = static_cast<float>(samples[2 * i]) * scale * gain;
-            float right = static_cast<float>(samples[2 * i + 1]) * scale * gain;
-            out0[i] = ClampSample(out0[i] + (left + right) * 0.5f);
-        }
-    }
+    MixPcmFrames(buffer->samples.data() + impl_->audioFrame * 2, count, gain, outputs, outputCount);
     impl_->audioFrame += static_cast<int64_t>(count);
     impl_->positionFrames.store(impl_->audioFrame, std::memory_order_release);
     if (impl_->audioFrame >= buffer->frames) {

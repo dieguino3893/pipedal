@@ -2060,6 +2060,10 @@ public:
     {
         globalAudioPlayer.LoadFile(path);
     }
+    virtual void LoadGlobalAudioYouTube(const std::string &videoId, const std::string &title, double durationSeconds) override
+    {
+        globalAudioPlayer.LoadYouTubeMusic(videoId, title, durationSeconds);
+    }
     virtual void PlayGlobalAudio() override { globalAudioPlayer.Play(); }
     virtual void PauseGlobalAudio() override { globalAudioPlayer.Pause(); }
     virtual void StopGlobalAudio() override { globalAudioPlayer.Stop(); }

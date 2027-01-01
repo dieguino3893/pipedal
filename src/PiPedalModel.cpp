@@ -749,6 +749,23 @@ void PiPedalModel::LoadGlobalAudioFile(const std::string &relativePath)
     audioHost->LoadGlobalAudioFile(fullPath.string());
 }
 
+void PiPedalModel::PlayYouTubeMusic(const std::string &videoId, const std::string &title, double durationSeconds)
+{
+    if (videoId.size() != 11 ||
+        !std::all_of(videoId.begin(), videoId.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; }))
+    {
+        throw PiPedalException("id de video inválido");
+    }
+    Lv2Log::info("Global audio player: streaming YouTube Music '%s'.", videoId.c_str());
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (!audioHost)
+    {
+        throw PiPedalException("Audio host is not available.");
+    }
+    std::string displayTitle = title.empty() ? videoId : title;
+    audioHost->LoadGlobalAudioYouTube(videoId, displayTitle, durationSeconds > 0 ? durationSeconds : 0);
+}
+
 void PiPedalModel::PlayGlobalAudio()
 {
     std::lock_guard<std::recursive_mutex> lock(mutex);

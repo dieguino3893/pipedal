@@ -9,6 +9,7 @@ This fork keeps PiPedal's native C++/React architecture and adds a small set of 
 - Decodes with `ffmpeg` and mixes directly into the main output after the preset chain, so playback is independent of the current preset and its plugins.
 - Supports play/pause, stop, seek, volume (dB), loading progress and error messages.
 - Paths are constrained to the configured audio directory; path traversal and absolute paths are rejected.
+- **YouTube Music stream tab:** search songs and press **Play**. The backend runs `yt-dlp --quiet --no-warnings --no-playlist -f bestaudio[ext=webm]/bestaudio -o -` and pipes the stream into `ffmpeg`, which decodes progressively into the global player's preallocated buffer. No media file is downloaded to disk. Duration/artist metadata come from search; seek works within buffered audio. Requires `yt-dlp` and network access; direct stream URL fetching (without the pipe) is avoided because YouTube Music stream URLs can intermittently return HTTP 403 to standalone HTTP clients.
 
 ## Global Main/Aux output volume
 

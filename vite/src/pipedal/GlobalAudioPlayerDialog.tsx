@@ -25,6 +25,10 @@ import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
 import Select from "@mui/material/Select";
 import MenuItem from "@mui/material/MenuItem";
+import Tabs from "@mui/material/Tabs";
+import Tab from "@mui/material/Tab";
+import TextField from "@mui/material/TextField";
+import CircularProgress from "@mui/material/CircularProgress";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import PauseIcon from "@mui/icons-material/Pause";
@@ -33,14 +37,27 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import DialogEx from "./DialogEx";
 import IconButtonEx from "./IconButtonEx";
 import { PiPedalModelFactory, GlobalPlayerState } from "./PiPedalModel";
+import { extraFetch } from "./ExtraFeaturesApi";
 
 interface GlobalAudioPlayerDialogProps {
     open: boolean;
     onClose: () => void;
 }
 
+interface YouTubeMusicResult {
+    id: string;
+    title: string;
+    canal: string;
+    dur: number;
+}
+
+interface YouTubeMusicSearchResponse {
+    results?: YouTubeMusicResult[];
+    error?: string;
+}
+
 const EMPTY_PLAYER_STATE: GlobalPlayerState = {
-    file: "", loaded: false, playing: false, loading: false,
+    file: "", loaded: false, playing: false, loading: false, streaming: false,
     position: 0, duration: 0, volume_db: 0, error: ""
 };
 
@@ -73,8 +90,15 @@ export default function GlobalAudioPlayerDialog(props: GlobalAudioPlayerDialogPr
     const [seekValue, setSeekValue] = useState<number>(0);
     const [error, setError] = useState<string>("");
     const [loadingFiles, setLoadingFiles] = useState<boolean>(false);
+    const [tab, setTab] = useState<number>(0);
+    const [query, setQuery] = useState<string>("");
+    const [searching, setSearching] = useState<boolean>(false);
+    const [searchError, setSearchError] = useState<string>("");
+    const [results, setResults] = useState<YouTubeMusicResult[]>([]);
+    const [startingStreamId, setStartingStreamId] = useState<string>("");
     const volumeDragging = useRef<boolean>(false);
     const seeking = useRef<boolean>(false);
+    const startingStream = useRef<boolean>(false);
 
     async function refreshFiles() {
         setLoadingFiles(true);
@@ -116,7 +140,7 @@ export default function GlobalAudioPlayerDialog(props: GlobalAudioPlayerDialogPr
         const tick = async () => {
             try {
                 const state = await model.getGlobalAudioPlayerState();
-                if (cancelled) return;
+                if (cancelled || startingStream.current) return;
                 setPlayer(state);
                 if (!volumeDragging.current) setVolumeDb(state.volume_db);
                 if (!seeking.current) setSeekValue(state.position);
@@ -143,6 +167,44 @@ export default function GlobalAudioPlayerDialog(props: GlobalAudioPlayerDialogPr
             await model.loadGlobalAudioFile(selectedFile);
         } catch (err) {
             setError(String(err));
+        }
+    }
+
+    async function searchYouTubeMusic() {
+        const text = query.trim();
+        if (!text || searching) return;
+        setSearching(true);
+        setSearchError("");
+        setResults([]);
+        try {
+            const response = await extraFetch<YouTubeMusicSearchResponse>(`/api/extra/youtube/music/search?q=${encodeURIComponent(text)}`);
+            if (response.error) throw new Error(response.error);
+            const items = response.results || [];
+            setResults(items);
+            if (items.length === 0) setSearchError("No results.");
+        } catch (err) {
+            setSearchError(String(err));
+        } finally {
+            setSearching(false);
+        }
+    }
+
+    async function playYouTubeMusic(item: YouTubeMusicResult) {
+        setError("");
+        setSearchError("");
+        startingStream.current = true;
+        setStartingStreamId(item.id);
+        setPlayer({ ...EMPTY_PLAYER_STATE, loading: true, streaming: true, file: item.title, duration: item.dur || 0 });
+        setSeekValue(0);
+        try {
+            await model.playYouTubeMusic(item.id, item.title, item.dur || 0);
+        } catch (err) {
+            setError(String(err));
+            setPlayer(EMPTY_PLAYER_STATE);
+        } finally {
+            startingStream.current = false;
+            setStartingStreamId("");
+            await refreshState();
         }
     }
 
@@ -199,48 +261,114 @@ export default function GlobalAudioPlayerDialog(props: GlobalAudioPlayerDialogPr
                     </Typography>
                 </Toolbar>
             </AppBar>
-            <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14, maxHeight: "70vh", overflowY: "auto" }}>
                 <Typography variant="caption" color="text.secondary">
                     Plays independently of the current preset.
                 </Typography>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <Select
-                        size="small"
-                        fullWidth
-                        value={selectedFile}
-                        displayEmpty
-                        onChange={(event) => { setSelectedFile(event.target.value as string); }}
-                        inputProps={{ "aria-label": "Audio file" }}
-                        disabled={files.length === 0}
-                    >
-                        {files.length === 0 && (
-                            <MenuItem value="">No audio files found</MenuItem>
+                <Tabs value={tab} onChange={(_, value) => setTab(value as number)} variant="fullWidth" aria-label="Audio player source">
+                    <Tab label="Tracks" sx={{ minHeight: 36, textTransform: "none" }} />
+                    <Tab label="YouTube Music" sx={{ minHeight: 36, textTransform: "none" }} />
+                </Tabs>
+                {tab === 0 && (
+                    <>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <Select
+                                size="small"
+                                fullWidth
+                                value={selectedFile}
+                                displayEmpty
+                                onChange={(event) => { setSelectedFile(event.target.value as string); }}
+                                inputProps={{ "aria-label": "Audio file" }}
+                                disabled={files.length === 0}
+                            >
+                                {files.length === 0 && (
+                                    <MenuItem value="">No audio files found</MenuItem>
+                                )}
+                                {files.map((file) => (
+                                    <MenuItem key={file} value={file}>{file}</MenuItem>
+                                ))}
+                            </Select>
+                            <IconButtonEx
+                                tooltip="Refresh file list"
+                                aria-label="Refresh file list"
+                                onClick={() => { void refreshFiles(); }}
+                                disabled={loadingFiles}
+                            >
+                                <RefreshIcon />
+                            </IconButtonEx>
+                            <Button
+                                variant="contained"
+                                disabled={!selectedFile || player.loading}
+                                onClick={() => { void loadSelected(); }}
+                                style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                            >
+                                Load and play
+                            </Button>
+                        </div>
+                        {files.length === 0 && !loadingFiles && (
+                            <Typography variant="caption" color="text.secondary">
+                                No audio files found. Use “Download songs” to add audio files to Tracks.
+                            </Typography>
                         )}
-                        {files.map((file) => (
-                            <MenuItem key={file} value={file}>{file}</MenuItem>
-                        ))}
-                    </Select>
-                    <IconButtonEx
-                        tooltip="Refresh file list"
-                        aria-label="Refresh file list"
-                        onClick={() => { void refreshFiles(); }}
-                        disabled={loadingFiles}
-                    >
-                        <RefreshIcon />
-                    </IconButtonEx>
-                    <Button
-                        variant="contained"
-                        disabled={!selectedFile || player.loading}
-                        onClick={() => { void loadSelected(); }}
-                        style={{ whiteSpace: "nowrap", flexShrink: 0 }}
-                    >
-                        Load and play
-                    </Button>
-                </div>
-                {files.length === 0 && !loadingFiles && (
-                    <Typography variant="caption" color="text.secondary">
-                        No audio files found. Use “Download songs” to add audio files to Tracks.
-                    </Typography>
+                    </>
+                )}
+                {tab === 1 && (
+                    <>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <TextField
+                                size="small"
+                                fullWidth
+                                placeholder="Search song on YouTube Music…"
+                                value={query}
+                                onChange={(event) => setQuery(event.target.value)}
+                                onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                        event.preventDefault();
+                                        void searchYouTubeMusic();
+                                    }
+                                }}
+                                inputProps={{ "aria-label": "YouTube Music search" }}
+                            />
+                            <Button
+                                variant="contained"
+                                disabled={searching || query.trim() === ""}
+                                onClick={() => { void searchYouTubeMusic(); }}
+                                style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                            >
+                                {searching ? <CircularProgress size={16} /> : "Search"}
+                            </Button>
+                        </div>
+                        {searchError && (
+                            <Typography variant="caption" color="text.secondary" role="status">
+                                {searchError}
+                            </Typography>
+                        )}
+                        <div style={{ display: "flex", flexDirection: "column", maxHeight: 190, overflowY: "auto" }}>
+                            {results.map((item) => (
+                                <div key={item.id} style={{
+                                    display: "flex", alignItems: "center", gap: 10,
+                                    paddingTop: 8, paddingBottom: 8,
+                                    borderTop: "1px solid rgba(128,128,128,0.25)"
+                                }}>
+                                    <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                                        <Typography variant="body2" style={{ overflowWrap: "anywhere" }}>{item.title}</Typography>
+                                        <Typography variant="caption" color="text.secondary">
+                                            {item.canal}{item.dur ? ` · ${formatTime(item.dur)}` : ""}
+                                        </Typography>
+                                    </div>
+                                    <Button
+                                        size="small"
+                                        variant="contained"
+                                        disabled={startingStreamId !== ""}
+                                        onClick={() => { void playYouTubeMusic(item); }}
+                                        style={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                                    >
+                                        {startingStreamId === item.id ? <CircularProgress size={16} /> : "Play"}
+                                    </Button>
+                                </div>
+                            ))}
+                        </div>
+                    </>
                 )}
 
                 <div style={{
@@ -271,6 +399,7 @@ export default function GlobalAudioPlayerDialog(props: GlobalAudioPlayerDialogPr
                             {player.loading ? "Loading…" : (baseName(player.file) || "No file loaded")}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
+                            {player.streaming ? "YouTube Music · " : ""}
                             {player.playing ? "Playing" : (player.loaded && player.position > 0.001 ? "Paused" : "Stopped")}
                         </Typography>
                     </div>

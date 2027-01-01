@@ -248,6 +248,7 @@ namespace pipedal
         virtual void SetGlobalOutputVolume(float mainVolumeDb, float auxVolumeDb) = 0;
         virtual GlobalPlayerState GetGlobalAudioPlayerState() = 0;
         virtual void LoadGlobalAudioFile(const std::string &path) = 0;
+        virtual void LoadGlobalAudioYouTube(const std::string &videoId, const std::string &title, double durationSeconds) = 0;
         virtual void PlayGlobalAudio() = 0;
         virtual void PauseGlobalAudio() = 0;
         virtual void StopGlobalAudio() = 0;
